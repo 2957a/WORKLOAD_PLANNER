@@ -104,10 +104,33 @@ def hatch(canvas, x1, top, x2, bottom, ink="#884004"):
             )
 
 
-def legend_mark(parent, color):
+BASELINE = "#d3e3fa"
+DONE = "#16826e"
+LATE = "#ffcdc7"
+
+
+def mode_style(app, style):
+    # Собственный индикатор сохраняет управление с клавиатуры и фокус ttk.
+    off = tk.PhotoImage(master=app, width=20, height=16)
+    off.put("#74869b", to=(0, 0, 16, 16))
+    off.put("white", to=(1, 1, 15, 15))
+    on = off.copy()
+    on.put(BLUE, to=(0, 0, 16, 16))
+    for x in range(3, 14):
+        y = 10 - abs(x - 6)
+        on.put("white", to=(x, y - 1, x + 1, y + 2))
+    app.mode_icons = off, on
+    style.element_create("Mode.indicator", "image", off, ("selected", on))
+    layout = style.layout("TCheckbutton")
+    children = layout[0][1]["children"]
+    children[0] = ("Mode.indicator", children[0][1])
+    style.layout("Mode.TCheckbutton", layout)
+
+
+def legend_mark(parent, color, comparison=False):
     mark = tk.Canvas(parent, width=24, height=14, highlightthickness=0, bg="white")
     mark.pack(side="left", padx=(8, 5))
-    if color == BLUE:
+    if color == BLUE and not comparison:
         for i, c in enumerate([BLUE, PALETTE[2], PALETTE[3]]):
             mark.create_rectangle(8 * i, 1, 8 * i + 7, 13, fill=c, outline=darker(c))
     elif color == RED:
@@ -116,6 +139,8 @@ def legend_mark(parent, color):
         mark.create_rectangle(0, 1, 23, 13, fill=color, outline=darker(color))
         if color == ORANGE:
             hatch(mark, 0, 1, 23, 13)
+        elif color == LATE:
+            hatch(mark, 0, 1, 23, 13, RED)
 
 
 def shift(d, n):
@@ -338,11 +363,17 @@ class Grid:
             legend_mark(self.legend_items, color)
             ttk.Label(self.legend_items, text=text).pack(side="left", padx=(0, 12))
         ttk.Checkbutton(
-            legend, text="Компактно", variable=app.compact, command=app.redraw
+            legend,
+            style="Mode.TCheckbutton",
+            text="Компактно",
+            variable=app.compact,
+            command=app.redraw,
         ).pack(side="right", padx=6)
         if not load:
             self.filter_button = ttk.Button(
-                legend, text="Фильтры", command=lambda: filter_dialog(app)
+                legend,
+                text="Фильтры",
+                command=lambda: filter_dialog(app),
             )
             self.filter_button.pack(side="right", padx=8)
         box = ttk.Frame(self.frame)
@@ -351,16 +382,30 @@ class Grid:
             self.compare = tk.BooleanVar(value=False)
             self.show_card = tk.BooleanVar(value=False)
             ttk.Checkbutton(
-                legend, text="План — Факт", variable=self.compare, command=app.redraw
+                legend,
+                style="Mode.TCheckbutton",
+                text="План — Факт",
+                variable=self.compare,
+                command=app.redraw,
             ).pack(side="right")
             ttk.Checkbutton(
-                legend, text="Карточка", variable=self.show_card, command=app.redraw
+                legend,
+                style="Mode.TCheckbutton",
+                text="Карточка",
+                variable=self.show_card,
+                command=app.redraw,
             ).pack(side="right")
-            self.key = ttk.Label(
-                self.frame,
-                text="Сверху — исходный план   •   Снизу — факт   •   Синий — в работе   •   Зелёный — завершено   •   Красная штриховка — просрочка   •   Оранжевая — за сроками родителя",
-                padding=5,
-            )
+            self.key = ttk.Frame(self.frame, padding=5)
+            for color, label in [
+                (BASELINE, "Исходный план (верх)"),
+                (BLUE, "В работе"),
+                (DONE, "Завершено"),
+                (LATE, "Просрочка"),
+                (ORANGE, "За сроками родителя"),
+                (RED, "Сегодня"),
+            ]:
+                legend_mark(self.key, color, comparison=True)
+                ttk.Label(self.key, text=label).pack(side="left", padx=(0, 6))
             self.card = ttk.Frame(box, padding=10)
             self.card.grid(row=0, column=3, rowspan=3, sticky="ns")
             self.card.grid_remove()
@@ -514,6 +559,12 @@ class Grid:
         self.clear_hover()
         self.body.delete("hint")
 
+    def caption(self, x1, x2, y, text, color="white"):
+        item = self.body.create_text(
+            x1, y, font=self.bold, fill=color, state="disabled", tags="caption"
+        )
+        self.captions.append((item, x1, x2, y, text))
+
     def scroll_x(self, a, b):
         self.sx.set(a, b)
         self.header.xview_moveto(a)
@@ -541,6 +592,10 @@ class Grid:
             if self.compact
             else max(43, self.reg.metrics("linespace") * 2 + 8)
         )
+        if not self.load and self.compare.get():
+            self.rh = max(
+                self.rh, self.bold.metrics("linespace") + (14 if self.compact else 28)
+            )
         span = (last - first).days
         step = 1 if daily else 7
         width = max(

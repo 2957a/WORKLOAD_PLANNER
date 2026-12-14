@@ -229,6 +229,18 @@ def main():
             app.redraw(True)
             app.update()
             assert app.gantt.find_withtag("caption")
+            app.chart.compare.set(True)
+            for compact in (True, False):
+                app.compact.set(compact)
+                app.redraw()
+                app.update()
+                assert app.chart.key.winfo_ismapped()
+                assert not app.chart.legend_items.winfo_ismapped()
+                assert any(
+                    app.gantt.itemcget(i, "text")
+                    for i in app.gantt.find_withtag("caption")
+                )
+            app.chart.compare.set(False)
             app.scale.set("Год")
             app.redraw(True)
             app.update()

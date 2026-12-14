@@ -220,7 +220,7 @@ class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 5")
+        self.title("Workload Planner 1.1 Alpha 5.1")
         self.geometry("1250x760")
         self.minsize(1000, 540)
         self.opened = set()
@@ -232,6 +232,7 @@ class App(tk.Tk):
         self.configure(bg="white")
         style = ttk.Style(self)
         style.theme_use("clam")
+        tl.mode_style(self, style)
         style.configure(
             ".",
             background="white",
@@ -385,13 +386,13 @@ class App(tk.Tk):
         self.status.pack(side="left")
         tk.Button(
             footer,
-            text="V1.1 Alpha 5   ⓘ",
+            text="V1.1 Alpha 5.1   ⓘ",
             bg="#eef2f8",
             fg=tl.NAVY,
             relief="flat",
             command=lambda: messagebox.showinfo(
                 "О программе",
-                f"Workload Planner V1.1 Alpha 5\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
+                f"Workload Planner V1.1 Alpha 5.1\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
             ),
         ).pack(side="right", padx=10)
         self.refresh()
@@ -497,23 +498,37 @@ class App(tk.Tk):
         h = self.chart.rh
         info.extend(["Текущий план указан выше", rec.details(a, b, None, D.today())])
         hint = "\n".join(info)
+        group = key in self.parents
+        plan_top, plan_bottom = y - h * 0.37, y - h * 0.06
+        if group:
+            plan_top = y - h / 2 + 2
+            plan_bottom = plan_top + self.chart.bold.metrics("linespace") + 2
         for start, end, outside in segments(
             rec.baseline, rec.deadline, parent, first, last
         ):
             x1, x2 = start * unit, end * unit
-            top, bottom = y - h * 0.37, y - h * 0.06
+            top, bottom = plan_top, plan_bottom
             item = self.gantt.create_rectangle(
                 x1,
                 top,
                 x2,
                 bottom,
-                fill=tl.ORANGE if outside else "#d3e3fa",
+                fill=tl.ORANGE if outside else tl.BASELINE,
                 outline="#789ccc",
                 tags=("bar", "outside" if outside else "plan"),
             )
             self.hints[item] = hint
             if outside:
                 tl.hatch(self.gantt, x1, top, x2, bottom)
+        left, right = max(first, rec.baseline), min(last - tl.DAY, rec.deadline)
+        if group and left <= right:
+            self.chart.caption(
+                (left - first).days * unit,
+                ((right - first).days + 1) * unit,
+                (plan_top + plan_bottom) / 2,
+                info[0],
+                tl.NAVY,
+            )
         if not rec.start:
             return
         for start, end, late in segments(
@@ -521,7 +536,10 @@ class App(tk.Tk):
         ):
             x1, x2 = start * unit, end * unit
             top, bottom = y + h * 0.04, y + h * 0.39
-            color = "#ffcdc7" if late else "#16826e" if rec.finish else tl.BLUE
+            if group:
+                top = plan_bottom + 2
+                bottom = y + h / 2 - 2
+            color = tl.LATE if late else tl.DONE if rec.finish else tl.BLUE
             item = self.gantt.create_rectangle(
                 x1,
                 top,
@@ -686,16 +704,7 @@ class App(tk.Tk):
                 if outside:
                     tl.hatch(self.gantt, x1, y - h, max(x2, x1 + 1), y + h)
                 if group and not outside:
-                    label = self.gantt.create_text(
-                        x1,
-                        y,
-                        text="",
-                        font=grid.bold,
-                        fill="white",
-                        state="disabled",
-                        tags="caption",
-                    )
-                    grid.captions.append((label, x1, x2, y, t[1]))
+                    grid.caption(x1, x2, y, t[1])
                 self.hints[item] = "\n".join(info)
         grid.complete()
         monday = first - dt.timedelta(days=first.weekday())
