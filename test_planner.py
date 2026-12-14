@@ -138,10 +138,8 @@ class PlannerTests(unittest.TestCase):
             self.assertEqual(p.load_cell(pct), (color, label))
 
     def test_group_load(self):
-        self.app.et.get_children.return_value = ()
-        self.app.tt.get_children.return_value = ()
-        p.App.refresh(self.app)
-        labels = [c.kwargs["text"] for c in self.app.load.create_text.call_args_list]
+        rows = p.load_rows(*self.app.rows, p.weeks_for(2026))
+        labels = [label for _, values in rows for _, label in values]
         self.assertEqual(labels.count("100%"), 2)
         self.assertEqual(labels.count("0%"), 104)
 
@@ -260,3 +258,22 @@ class PlannerTests(unittest.TestCase):
         with closing(sqlite3.connect(backup)) as db:
             self.assertEqual(p.snapshot(db), self.app.rows)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (0,))
+
+    def test_rollup(self):
+        rows = self.app.rows[1]
+        rows[2] = (*rows[2][:5], "2026-01-08", 40)
+        ordered = p.ordered_tasks(rows)
+        visible, parents, warnings, _ = p.tl.hierarchy(ordered, set())
+        self.assertEqual([t[0] for t, _ in visible], [1])
+        self.assertEqual(warnings, {1, 2})
+        self.assertEqual(len(p.tl.hierarchy(ordered, {1})[0]), 2)
+        self.assertEqual(len(p.tl.hierarchy(ordered, parents)[0]), 3)
+
+    def test_scales(self):
+        self.assertEqual(
+            p.tl.period(p.D(2024, 2, 14), "Месяц"), (p.D(2024, 2, 1), p.D(2024, 3, 1))
+        )
+        for year in (2025, 2026):
+            a, b = p.tl.period(p.D(year, 12, 15), "Год")
+            self.assertEqual((b - a).days, len(p.weeks_for(year)) * 7)
+        self.assertEqual(p.tl.shift(p.D(2026, 12, 31), 1), p.D(2027, 1, 1))

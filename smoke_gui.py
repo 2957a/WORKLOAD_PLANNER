@@ -16,6 +16,9 @@ def main():
                 INSERT INTO employees VALUES(1,'Тест',40);
                 INSERT INTO tasks VALUES(1,'Проверка',1,NULL,'2026-01-05','2026-01-07',40);
             """)
+            errors = []
+            app.report_callback_exception = lambda exc, value, tb: errors.append(value)
+            app.anchor = planner.D(2026, 1, 5)
             app.year.set("2026")
             app.refresh()
             app.update()
@@ -143,8 +146,53 @@ def main():
                 confirm.assert_called_once()
             app.update()
             assert planner.tpl.norm(db, 2).days == 5
-            assert app.tt.item("2", "values")[4] == "12.01.2026"
+            assert app.tt.item("2", "values")[3] == "12.01.2026"
+            assert len(app.chart.rows) == 1 and 1 in app.warnings
+            app.toggle(1)
+            app.update()
             assert len(app.gantt.find_withtag("outside")) == 1
+            assert len(app.chart.rows) == 2 and app.tt.item("1", "open")
+            app.refresh()
+            app.update()
+            assert len(app.chart.rows) == 2
+            app.tt.selection_set("1")
+            app.scale.set(planner.tl.PROJECT)
+            app.redraw(True)
+            app.update()
+            assert app.gantt.find_withtag("caption")
+            app.scale.set("Год")
+            app.redraw(True)
+            app.update()
+            app.gantt.xview_moveto(0.3)
+            app.update()
+            assert abs(app.chart.header.canvasx(0) - app.gantt.canvasx(0)) < 2
+            app.expand(False)
+            assert len(app.chart.rows) == 1
+            app.expand(True)
+            app.zoom(-1)
+            app.move(-1)
+            assert app.year.get() == "2025"
+            app.today()
+            app.update()
+            assert app.gantt.find_withtag("today")
+            db.executemany(
+                "INSERT INTO tasks(name,employee,start,finish,hours) VALUES(?,1,'2026-01-05','2026-01-07',1)",
+                [(f"Строка {i}",) for i in range(35)],
+            )
+            db.commit()
+            app.refresh()
+            app.update()
+            app.gantt.yview_moveto(0.5)
+            app.update()
+            assert app.gantt.canvasy(0) > 0
+            assert abs(app.chart.labels.canvasy(0) - app.gantt.canvasy(0)) < 2
+            app.tabs.select(app.capacity.frame)
+            app.update()
+            app.scale.set("Месяц")
+            app.redraw(True)
+            app.update()
+            assert app.capacity.header.find_all()
+            assert not errors, errors
         finally:
             app.destroy()
     print("Проверка окна пройдена")

@@ -1,3 +1,4 @@
+import timeline as tl
 import re
 import templates as tpl
 from date_picker import display, parse, popup
@@ -195,34 +196,130 @@ def weekly(t, w):
     )
 
 
+def load_rows(es, ts, weeks):
+    parents = {t[3] for t in ts}
+    hours = {e[0]: [0.0] * len(weeks) for e in es}
+    totals = [0.0] * len(weeks)
+    for t in ts:
+        if t[0] in parents:
+            continue
+        first = max(0, (date(t[4]) - weeks[0]).days // 7)
+        stop = min(len(weeks), (date(t[5]) - weeks[0]).days // 7 + 1)
+        for j in range(first, stop):
+            h = weekly(t, weeks[j])
+            hours[t[2]][j] += h
+            totals[j] += h
+    for key, name, cap in es:
+        yield name, [load_cell(h / cap * 100) for h in hours[key]]
+    cap = sum(e[2] for e in es)
+    yield "Итого по отделу", [load_cell(h / cap * 100 if cap else 0) for h in totals]
+
+
 class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 3")
+        self.title("Workload Planner 1.1 Alpha 4")
         self.geometry("1250x760")
-        self.minsize(850, 500)
+        self.minsize(1000, 540)
+        self.opened = set()
+        self.pending = None
+        self.anchor = D.today()
+        self.scale = tk.StringVar(value="Квартал")
+        self.configure(bg="white")
         style = ttk.Style(self)
         style.theme_use("clam")
-        style.configure("Treeview", rowheight=27)
-        style.configure("TButton", padding=6)
-        bar = ttk.Frame(self, padding=10)
-        bar.pack(fill="x")
-        ttk.Label(bar, text="WORKLOAD PLANNER", font=("Segoe UI", 18, "bold")).pack(
-            side="left"
+        style.configure(
+            ".",
+            background="white",
+            foreground=tl.NAVY,
+            font=("Segoe UI", 10),
+            bordercolor=tl.LINE,
         )
-        self.year = tk.StringVar(value=str(D.today().isocalendar().year))
-        ttk.Label(bar, text="ISO-год").pack(side="left", padx=(25, 5))
+        style.configure(
+            "Treeview", rowheight=32, background="white", fieldbackground="white"
+        )
+        style.configure(
+            "Treeview.Heading",
+            background="#eff3f8",
+            padding=7,
+            font=("Segoe UI", 10, "bold"),
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", "#dcecff")],
+            foreground=[("selected", tl.NAVY)],
+        )
+        style.configure(
+            "TButton",
+            padding=(6, 6),
+            background="#f9fafc",
+            lightcolor="white",
+            darkcolor=tl.LINE,
+        )
+        style.map("TButton", background=[("active", "#e2edfb")])
+        style.configure(
+            "Gold.TButton",
+            background=tl.GOLD,
+            font=("Segoe UI", 10, "bold"),
+            bordercolor="#e6ab15",
+            lightcolor=tl.GOLD,
+            darkcolor=tl.GOLD,
+        )
+        style.map("Gold.TButton", background=[("active", "#ffdb69")])
+        style.configure("TNotebook", borderwidth=0, tabmargins=0)
+        style.configure(
+            "TNotebook.Tab",
+            padding=(16, 9),
+            font=("Segoe UI", 11),
+            background="white",
+            borderwidth=0,
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", "#fff5d5")],
+            padding=[("selected", (16, 9))],
+            darkcolor=[("selected", tl.GOLD)],
+        )
+        bar = tk.Frame(self, bg=tl.NAVY, padx=18, pady=9)
+        bar.pack(fill="x")
+        tk.Label(
+            bar,
+            text="WORKLOAD PLANNER",
+            font=("Segoe UI", 20, "bold"),
+            bg=tl.NAVY,
+            fg="white",
+        ).pack(side="left")
+        self.logo = tk.PhotoImage(file=str(Path(__file__).with_name("bear.png")))
+        tk.Label(bar, image=self.logo, bg=tl.NAVY).pack(side="left", padx=9)
+        if os.name == "nt":
+            self.iconbitmap(default=str(Path(__file__).with_name("bear.ico")))
+        else:
+            self.iconphoto(True, self.logo)
+        self.year = tk.StringVar(value=str(self.anchor.year))
+        tk.Button(
+            bar,
+            text="↻  Обновить",
+            command=self.refresh,
+            bg=tl.NAVY,
+            fg="white",
+            relief="flat",
+            font=("Segoe UI", 12),
+            cursor="hand2",
+        ).pack(side="right", padx=(18, 0))
         y = ttk.Combobox(
             bar,
+            font=("Segoe UI", 13, "bold"),
             textvariable=self.year,
             values=list(range(2000, 2101)),
-            width=7,
+            width=6,
             state="readonly",
         )
-        y.pack(side="left")
-        y.bind("<<ComboboxSelected>>", lambda e: self.refresh())
-        ttk.Button(bar, text="Обновить", command=self.refresh).pack(side="right")
+        y.pack(side="right")
+        y.bind("<<ComboboxSelected>>", self.choose_year)
+        tk.Label(
+            bar, text="ISO-год", font=("Segoe UI", 13), bg=tl.NAVY, fg="white"
+        ).pack(side="right", padx=12)
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(fill="both", expand=True, padx=10, pady=5)
         self.et = self.make_table(
@@ -263,27 +360,220 @@ class App(tk.Tk):
             self.edit_task,
             self.delete_task,
         )
-        for title, attr in [("Диаграмма Ганта", "gantt"), ("Загрузка", "load")]:
-            f = ttk.Frame(self.tabs)
-            self.tabs.add(f, text=title)
-            c = tk.Canvas(f, bg="white", highlightthickness=0)
-            sx = ttk.Scrollbar(f, orient="horizontal", command=c.xview)
-            sy = ttk.Scrollbar(f, orient="vertical", command=c.yview)
-            c.configure(xscrollcommand=sx.set, yscrollcommand=sy.set)
-            sx.pack(side="bottom", fill="x")
-            sy.pack(side="right", fill="y")
-            c.pack(fill="both", expand=True)
-            setattr(self, attr, c)
-        self.status = ttk.Label(self, text=str(ROOT / "planner.sqlite3"), padding=6)
-        self.status.pack(fill="x")
+        self.chart = tl.Grid(self.tabs, self)
+        self.capacity = tl.Grid(self.tabs, self, True)
+        self.gantt = self.chart.body
+        self.load = self.capacity.body
+        self.gantt.tag_bind("bar", "<Enter>", self.bar_hint)
+        self.gantt.tag_bind("bar", "<Leave>", lambda e: self.gantt.delete("hint"))
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.queue_draw())
+        self.tabs.select(self.chart.frame)
+        footer = tk.Frame(self, bg="#eef2f8")
+        footer.pack(side="bottom", fill="x", before=self.tabs)
+        self.status = tk.Label(footer, bg="#eef2f8", fg=tl.NAVY, padx=15, pady=6)
+        self.status.pack(side="left")
+        tk.Button(
+            footer,
+            text="V1.1 Alpha 4   ⓘ",
+            bg="#eef2f8",
+            fg=tl.NAVY,
+            relief="flat",
+            command=lambda: messagebox.showinfo(
+                "О программе",
+                f"Workload Planner V1.1 Alpha 4\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
+            ),
+        ).pack(side="right", padx=10)
         self.refresh()
+
+    def selected(self):
+        selection = self.tt.selection()
+        return int(selection[0]) if selection else None
+
+    def act(self, action):
+        key = self.selected()
+        if key is not None:
+            action(key)
+        else:
+            messagebox.showinfo("Задачи", "Выберите строку на диаграмме.")
+
+    def expand(self, state):
+        self.opened = self.parents.copy() if state else set()
+        for key in self.parents:
+            self.tt.item(str(key), open=state)
+        if not state and self.tt.selection():
+            key = self.tt.selection()[0]
+            while self.tt.parent(key):
+                key = self.tt.parent(key)
+            self.tt.selection_set(key)
+        self.redraw()
+
+    def toggle(self, key):
+        self.tt.item(str(key), open=key not in self.opened)
+        self.sync_tree()
+
+    def sync_tree(self):
+        self.opened = {k for k in self.parents if self.tt.item(str(k), "open")}
+        self.redraw()
+
+    def queue_draw(self):
+        if self.pending is None:
+            self.pending = self.after_idle(self.redraw)
+
+    def choose_year(self, event):
+        self.anchor = self.anchor.replace(day=1, year=int(self.year.get()))
+        if self.scale.get() == tl.PROJECT:
+            self.scale.set("Год")
+        self.redraw(True)
+
+    def today(self):
+        self.anchor = D.today()
+        if self.scale.get() == tl.PROJECT:
+            self.scale.set("Квартал")
+        self.year.set(str(self.anchor.year))
+        self.redraw(True)
+        for panel in [self.chart, self.capacity]:
+            if panel.now is not None:
+                width = float(panel.body.cget("scrollregion").split()[2])
+                panel.body.xview_moveto(
+                    max(0, (panel.now - panel.body.winfo_width() / 2) / width)
+                )
+
+    def move(self, n):
+        if self.scale.get() == tl.PROJECT:
+            self.scale.set("Квартал")
+        new = tl.shift(self.anchor, n * tl.SCALES[self.scale.get()])
+        if 2000 <= new.year <= 2100:
+            self.anchor = new
+            self.year.set(str(new.year))
+            self.redraw(True)
+
+    def zoom(self, n):
+        options = list(tl.SCALES)
+        current = self.scale.get()
+        index = options.index(current) if current in options else 1
+        self.scale.set(options[max(0, min(index + n, len(options) - 1))])
+        self.redraw(True)
+
+    def redraw(self, reset=False):
+        if self.pending is not None:
+            self.after_cancel(self.pending)
+            self.pending = None
+        if not hasattr(self, "rows"):
+            return
+        es, ts = self.rows
+        names = {e[0]: e[1] for e in es}
+        visible, self.parents, self.warnings, bounds = tl.hierarchy(
+            self.ordered, self.opened
+        )
+        mode = self.scale.get()
+        if mode == tl.PROJECT:
+            key = self.selected()
+            if key is None:
+                self.scale.set("Квартал")
+                messagebox.showinfo("Масштаб", "Сначала выберите проект или задачу.")
+                mode = self.scale.get()
+            else:
+                ids = [key] + [t[0] for t in descendants(key, ts)]
+                first = min(bounds[k][0] for k in ids)
+                end = max(bounds[k][1] for k in ids)
+                if first.year < 2 or end.year >= 9999 or (end - first).days > 3660:
+                    self.scale.set("Год")
+                    messagebox.showinfo(
+                        "Масштаб", "Для такого диапазона используйте годовой масштаб."
+                    )
+                    mode = self.scale.get()
+                else:
+                    last = end + tl.DAY
+        if mode != tl.PROJECT:
+            first, last = tl.period(self.anchor, mode)
+        grid = self.chart
+        self.hints = {}
+        grid.rows = visible
+        unit = grid.axes(
+            first,
+            last,
+            len(visible),
+            mode == "Месяц" or (last - first).days <= 35,
+            reset,
+        )
+        grid.draw_names(names)
+        for idx, (t, d) in enumerate(visible):
+            y = (idx + 0.5) * grid.rh
+            a, b = bounds[t[0]]
+            parent = bounds.get(t[3])
+            group = t[0] in self.parents
+            for start, end, outside in segments(a, b, parent, first, last):
+                x1, x2 = start * unit, end * unit
+                color = tl.ORANGE if outside else tl.GROUP if group else tl.BLUE
+                h = grid.rh * (0.32 if group else 0.25)
+                item = self.gantt.create_rectangle(
+                    x1,
+                    y - h,
+                    max(x2, x1 + 1),
+                    y + h,
+                    fill=color,
+                    outline="",
+                    tags=("bar", "outside" if outside else "plan"),
+                )
+                if group and not outside:
+                    label = self.gantt.create_text(
+                        x1,
+                        y,
+                        text="",
+                        font=grid.bold,
+                        fill="white",
+                        state="disabled",
+                        tags="caption",
+                    )
+                    grid.captions.append((label, x1, x2, y, t[1]))
+                hint = f"{t[1]}\n{display(a)} — {display(b)} • {(b-a).days+1} дн."
+                if outside:
+                    hint += "\n" + deviation(a, b, *parent)
+                self.hints[item] = hint
+        grid.complete()
+        monday = first - dt.timedelta(days=first.weekday())
+        weeks = [
+            monday + dt.timedelta(days=n) for n in range(0, (last - monday).days, 7)
+        ]
+        panel = self.capacity
+        col = (
+            panel.axes(
+                monday, weeks[-1] + dt.timedelta(days=7), len(es) + 1, reset=reset
+            )
+            * 7
+        )
+        for r, (name, values) in enumerate(load_rows(es, ts, weeks)):
+            y = r * panel.rh
+            panel.labels.create_text(
+                12,
+                y + panel.rh / 2,
+                anchor="w",
+                text=tl.fit(name, panel.bold, panel.left - 20),
+                font=panel.bold,
+                fill=tl.NAVY,
+            )
+            for j, (color, label) in enumerate(values):
+                x = j * col
+                self.load.create_rectangle(
+                    x, y, x + col, y + panel.rh, fill=color, outline="white"
+                )
+                self.load.create_text(
+                    x + col / 2,
+                    y + panel.rh / 2,
+                    text=label,
+                    font=panel.small,
+                    fill="white" if color == "#c03939" else tl.NAVY,
+                )
+        panel.complete()
 
     def make_table(self, title, cols, labels, edit, delete, catalog=False):
         f = ttk.Frame(self.tabs, padding=8)
         self.tabs.add(f, text=title)
         b = ttk.Frame(f)
         b.pack(fill="x")
-        ttk.Button(b, text="Добавить", command=lambda: edit(None)).pack(side="left")
+        ttk.Button(
+            b, style="Gold.TButton", text="+ Добавить", command=lambda: edit(None)
+        ).pack(side="left")
         tree = ttk.Treeview(f, columns=cols, show="headings", selectmode="browse")
         ttk.Button(
             b,
@@ -299,6 +589,20 @@ class App(tk.Tk):
                 delete(int(tree.selection()[0])) if tree.selection() else None
             ),
         ).pack(side="left")
+        if title == "Задачи":
+            cols = cols[1:]
+            tree.configure(columns=cols, show="tree headings")
+            tree.heading("#0", text=labels[0])
+            tree.column("#0", width=270)
+            labels = labels[1:]
+            tree.tag_configure("group", font=("Segoe UI", 10, "bold"))
+            for event in ("<<TreeviewOpen>>", "<<TreeviewClose>>"):
+                tree.bind(event, lambda e: self.after_idle(self.sync_tree))
+            for state, text in [(False, "Свернуть всё"), (True, "Развернуть всё")]:
+                ttk.Button(
+                    b, text=text, command=lambda value=state: self.expand(value)
+                ).pack(side="left", padx=4)
+        tree.tag_configure("stripe", background="#f4f7fb")
         if catalog:
             ttk.Label(b, text="Поиск").pack(side="left", padx=(16, 4))
             ttk.Entry(b, textvariable=self.search, width=22).pack(side="left")
@@ -839,15 +1143,23 @@ class App(tk.Tk):
         ) and self.apply_change(remove, self):
             self.refresh()
 
+    def bar_hint(self, event):
+        current = self.gantt.find_withtag("current")
+        if current and current[0] in self.hints:
+            self.show_hint(event, self.hints[current[0]])
+
     def show_hint(self, event, text):
         c = self.gantt
         c.delete("hint")
         x = c.canvasx(max(0, min(event.x, c.winfo_width() - 350)))
-        y = c.canvasy(event.y + 18 if event.y + 75 < c.winfo_height() else event.y - 60)
+        y = c.canvasy(
+            event.y + 18 if event.y + 115 < c.winfo_height() else max(0, event.y - 110)
+        )
         label = c.create_text(
             x + 6,
             y + 5,
             text=text,
+            width=320,
             anchor="nw",
             tags="hint",
             fill="#582c07",
@@ -894,18 +1206,31 @@ class App(tk.Tk):
         self.filter_catalog()
         tn = {t[0]: t[1] for t in ts}
         parents = {t[3] for t in ts}
-        weeks = weeks_for(int(self.year.get()))
+        self.ordered = ordered
+        self.opened.intersection_update(parents)
+        selected = self.selected()
         for tree in (self.et, self.tt):
             tree.delete(*tree.get_children())
-        for e in es:
-            self.et.insert("", "end", iid=str(e[0]), values=e[1:])
-        for t, d in ordered:
-            self.tt.insert(
+        for idx, e in enumerate(es):
+            self.et.insert(
                 "",
                 "end",
+                iid=str(e[0]),
+                values=e[1:],
+                tags=("stripe",) if idx % 2 else (),
+            )
+        for idx, (t, d) in enumerate(ordered):
+            tags = ["stripe"] if idx % 2 else []
+            if t[0] in parents:
+                tags.append("group")
+            self.tt.insert(
+                str(t[3]) if t[3] is not None else "",
+                "end",
                 iid=str(t[0]),
+                text=t[1],
+                open=t[0] in self.opened,
+                tags=tags,
                 values=(
-                    "    " * d + t[1],
                     names[t[2]],
                     tn.get(t[3], ""),
                     display(date(t[4])),
@@ -913,112 +1238,12 @@ class App(tk.Tk):
                     t[6],
                 ),
             )
-        for c in (self.gantt, self.load):
-            c.delete("all")
-            c.create_text(
-                12,
-                18,
-                anchor="w",
-                text="Задача / сотрудник" if c == self.gantt else "Сотрудник",
-                font=("Segoe UI", 10, "bold"),
-            )
-            for j, w in enumerate(weeks):
-                x = 270 + j * 46
-                c.create_rectangle(x, 0, x + 46, 44, fill="#e8eef5", outline="white")
-                c.create_text(x + 23, 12, text=str(j + 1))
-                c.create_text(
-                    x + 23, 30, text=w.strftime("%d.%m"), font=("Segoe UI", 8)
-                )
-        bounds = {t[0]: (date(t[4]), date(t[5])) for t in ts}
-        self.gantt.create_text(
-            12,
-            34,
-            anchor="w",
-            text="Оранжевый — вне сроков родителя",
-            fill="#a44807",
-            font=("Segoe UI", 8),
+        if selected in tn:
+            self.tt.selection_set(str(selected))
+        self.status.configure(
+            text=f"Проектов: {sum(t[3] is None and t[0] in parents for t in ts)}       Задач: {len(ts)}       Сотрудников: {len(es)}"
         )
-        for r, (t, d) in enumerate(ordered):
-            y = 46 + r * 30
-            self.gantt.create_text(
-                10 + d * 12,
-                y + 15,
-                anchor="w",
-                text=(t[1] + " / " + names[t[2]])[: max(10, 38 - d * 2)],
-                font=("Segoe UI", 9),
-            )
-            for j, w in enumerate(weeks):
-                x = 270 + j * 46
-                self.gantt.create_rectangle(
-                    x, y, x + 46, y + 29, fill="#f1f5f9", outline="white"
-                )
-            a, b = bounds[t[0]]
-            parent = bounds.get(t[3])
-            for start, end, outside in segments(
-                a, b, parent, weeks[0], weeks[-1] + dt.timedelta(days=7)
-            ):
-                color = (
-                    "#e17818"
-                    if outside
-                    else "#64748b" if t[0] in parents else "#2876b5"
-                )
-                item = self.gantt.create_rectangle(
-                    270 + start * 46 / 7,
-                    y + 3,
-                    270 + end * 46 / 7,
-                    y + 26,
-                    fill=color,
-                    outline="",
-                    tags=("outside" if outside else "plan",),
-                )
-                if outside:
-                    hint = deviation(a, b, *parent)
-                    self.gantt.tag_bind(
-                        item,
-                        "<Enter>",
-                        lambda event, msg=hint: self.show_hint(event, msg),
-                    )
-                    self.gantt.tag_bind(
-                        item, "<Leave>", lambda event: self.gantt.delete("hint")
-                    )
-        for r, e in enumerate(es):
-            y = 46 + r * 34
-            self.load.create_text(10, y + 16, anchor="w", text=e[1])
-            for j, w in enumerate(weeks):
-                h = sum(
-                    weekly(t, w) for t in ts if t[2] == e[0] and t[0] not in parents
-                )
-                pct = h / e[2] * 100
-                x = 270 + j * 46
-                color, label = load_cell(pct)
-                self.load.create_rectangle(
-                    x, y, x + 46, y + 33, fill=color, outline="white"
-                )
-                self.load.create_text(x + 23, y + 16, text=label, font=("Segoe UI", 9))
-        y = 46 + len(es) * 34
-        self.load.create_text(
-            10,
-            y + 16,
-            anchor="w",
-            text="Итого по отделу",
-            font=("Segoe UI", 10, "bold"),
-        )
-        for j, w in enumerate(weeks):
-            h = sum(weekly(t, w) for t in ts if t[0] not in parents)
-            cap = sum(e[2] for e in es)
-            pct = h / cap * 100 if cap else 0
-            x = 270 + j * 46
-            color, label = load_cell(pct)
-            self.load.create_rectangle(
-                x, y, x + 46, y + 33, fill=color, outline="white"
-            )
-            self.load.create_text(x + 23, y + 16, text=label)
-        self.gantt.configure(
-            scrollregion=(0, 0, 270 + 46 * len(weeks), max(100, 46 + 30 * len(ts)))
-        )
-        self.load.configure(
-            scrollregion=(0, 0, 270 + 46 * len(weeks), max(100, y + 34))
-        )
+        self.redraw()
 
 
 if __name__ == "__main__":
