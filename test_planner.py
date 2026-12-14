@@ -42,7 +42,7 @@ class PlannerTests(unittest.TestCase):
         return lambda **changes: save({**defaults, **changes})
 
     def move(self):
-        self.form(p.App.edit_task, 1)(start="2026-01-05", finish="2026-01-09")
+        self.form(p.App.edit_task, 1)(start="05.01.2026", finish="09.01.2026")
 
     def test_move_and_reopen(self):
         self.move()
@@ -109,8 +109,8 @@ class PlannerTests(unittest.TestCase):
             dict(hours="nan"),
             dict(hours="-1"),
             dict(hours="1,2,3"),
-            dict(start="2025-02-29"),
-            dict(finish="2025-12-28"),
+            dict(start="29.02.2025"),
+            dict(finish="28.12.2025"),
         ]:
             with self.assertRaises(ValueError):
                 save(**changes)
@@ -144,3 +144,43 @@ class PlannerTests(unittest.TestCase):
         labels = [c.kwargs["text"] for c in self.app.load.create_text.call_args_list]
         self.assertEqual(labels.count("100%"), 2)
         self.assertEqual(labels.count("0%"), 104)
+
+    def test_suggest(self):
+        rows = self.app.rows[1]
+        self.assertEqual(p.suggested_start(3, rows), p.D(2025, 12, 29))
+        self.assertEqual(p.suggested_start(1, rows), p.D(2026, 1, 5))
+        for end in ("2026-01-03", "2026-01-04", "2026-01-02"):
+            self.assertEqual(
+                p.suggested_start(1, rows + [(4, "Г", 1, 1, "2026-01-01", end, 10)]),
+                p.D(2026, 1, 5),
+            )
+
+    def test_dates(self):
+        self.assertEqual(p.display(p.parse("1.3.2027")), "01.03.2027")
+        self.assertEqual(
+            p.duration(p.parse("14.12.2026"), p.parse("25.12.2026")), (12, 10)
+        )
+        self.assertEqual(p.parse("29.02.2024"), p.D(2024, 2, 29))
+
+    def test_segments(self):
+        first = p.D(2026, 1, 5)
+        last = p.D(2026, 1, 12)
+        bounds = (p.D(2026, 1, 7), p.D(2026, 1, 9))
+        self.assertEqual(
+            list(p.segments(first, last, bounds, first, last)),
+            [(0, 2, True), (2, 5, False), (5, 7, True)],
+        )
+        self.assertEqual(
+            list(p.segments(first, first, bounds, first, last)), [(0, 1, True)]
+        )
+
+    def test_confirm_bounds(self):
+        save = self.form(p.App.edit_task, 3)
+        self.box.askyesno.return_value = False
+        self.assertFalse(save(finish="5.1.2026"))
+        self.assertEqual(p.snapshot(self.db), self.app.rows)
+        self.box.askyesno.return_value = True
+        save(finish="5.1.2026")
+        rows = p.snapshot(self.db)[1]
+        self.assertEqual(rows[1], self.app.rows[1][1])
+        self.assertEqual(rows[2][5], "2026-01-05")

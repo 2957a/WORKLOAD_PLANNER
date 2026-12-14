@@ -1,3 +1,4 @@
+from date_picker import display, parse, popup
 import tkinter as tk
 from tkinter import ttk, messagebox
 from contextlib import contextmanager, closing
@@ -95,6 +96,50 @@ def date(value):
     raise ValueError("Введите существующую дату в формате ГГГГ-ММ-ДД.")
 
 
+def suggested_start(parent, rows):
+    previous = next((t for t in reversed(rows) if t[3] == parent), None)
+    if previous is None:
+        return date(next(t[4] for t in rows if t[0] == parent))
+    end = date(previous[5])
+    return end + dt.timedelta(days={4: 3, 5: 2}.get(end.weekday(), 1))
+
+
+def duration(a, b):
+    if b < a:
+        raise ValueError("Окончание раньше начала")
+    days = (b - a).days + 1
+    weeks, rest = divmod(days, 7)
+    return days, 5 * weeks + sum((a.weekday() + j) % 7 < 5 for j in range(rest))
+
+
+def deviation(a, b, lo, hi):
+    lines = []
+    if a < lo:
+        lines.append(f"Начало {display(a)} раньше {display(lo)} на {(lo-a).days} дн.")
+    if b > hi:
+        lines.append(f"Окончание {display(b)} позже {display(hi)} на {(b-hi).days} дн.")
+    return "\n".join(lines)
+
+
+def segments(a, b, bounds, first, last):
+    # Полуоткрытые интервалы в днях от начала видимого ISO-года.
+    start = max(0, (a - first).days)
+    end = min((last - first).days, (b - first).days + 1)
+    if start >= end:
+        return
+    left, right = start, end
+    if bounds:
+        left = max(start, min(end, (bounds[0] - first).days))
+        right = min(end, max(start, (bounds[1] - first).days + 1))
+    for x, y, outside in [
+        (start, left, True),
+        (left, right, False),
+        (right, end, True),
+    ]:
+        if x < y:
+            yield x, y, outside
+
+
 def shifted(rows, delta):
     try:
         return [(str(date(t[4]) + delta), str(date(t[5]) + delta), t[0]) for t in rows]
@@ -150,7 +195,7 @@ class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 1")
+        self.title("Workload Planner 1.1 Alpha 2")
         self.geometry("1250x760")
         self.minsize(850, 500)
         style = ttk.Style(self)
@@ -246,7 +291,7 @@ class App(tk.Tk):
         tree.pack(fill="both", expand=True, pady=8)
         return tree
 
-    def dialog(self, title, fields, save):
+    def dialog(self, title, fields, save, suggest=None):
         w = tk.Toplevel(self)
         w.title(title)
         w.transient(self)
@@ -266,14 +311,71 @@ class App(tk.Tk):
             )
             widget.grid(row=i, column=1, padx=12, pady=6)
 
+            if key in ("start", "finish"):
+                button = ttk.Button(w, text="Календарь")
+                button.configure(command=lambda b=button, var=v: popup(w, b, var))
+                button.grid(row=i, column=2, padx=(0, 12))
+            if key == "parent" and suggest:
+
+                def fill(event):
+                    try:
+                        start = suggest(vs["parent"].get())
+                        if start is None:
+                            return
+                        try:
+                            span = max(
+                                dt.timedelta(),
+                                parse(vs["finish"].get()) - parse(vs["start"].get()),
+                            )
+                        except ValueError:
+                            span = dt.timedelta(days=4)
+                        vs["start"].set(display(start))
+                        vs["finish"].set(display(start + min(span, D.max - start)))
+                    except OverflowError:
+                        messagebox.showwarning(
+                            "Дата",
+                            "Укажите начало вручную. Следующая рабочая дата вне диапазона.",
+                            parent=w,
+                        )
+
+                widget.bind("<<ComboboxSelected>>", fill)
+
+        if "start" in vs:
+            summary = ttk.Label(w)
+            summary.grid(row=len(fields), column=0, columnspan=3, pady=6)
+
+            def update_summary(*args):
+                try:
+                    days, work = duration(
+                        parse(vs["start"].get()), parse(vs["finish"].get())
+                    )
+                    hours = number(vs["hours"].get())
+                    if not 0 <= hours <= 1000:
+                        raise ValueError()
+                    text = f"Календарных дней: {days}    Рабочих: {work}    По ставке задачи: {work*hours/5:.2f} ч".replace(
+                        ".", ","
+                    )
+                except ValueError:
+                    text = "Проверьте даты и часы"
+                summary.configure(text=text)
+
+            for key in ("start", "finish", "hours"):
+                vs[key].trace_add("write", update_summary)
+            update_summary()
+
         def go():
             if self.apply_change(lambda: save({k: v.get() for k, v in vs.items()}), w):
                 w.destroy()
                 self.refresh()
 
         ttk.Button(w, text="Сохранить", command=go).grid(
-            row=len(fields), column=1, sticky="e", padx=12, pady=12
+            row=len(fields) + 1, column=1, sticky="e", padx=12, pady=12
         )
+
+        ttk.Button(w, text="Отмена", command=w.destroy).grid(
+            row=len(fields) + 1, column=0, pady=12
+        )
+        w.bind("<Escape>", lambda event: w.destroy())
 
     def apply_change(self, action, parent):
         try:
@@ -342,7 +444,12 @@ class App(tk.Tk):
         if not es:
             messagebox.showinfo("Задачи", "Сначала добавьте сотрудника.")
             return
-        today = D.fromisocalendar(int(self.year.get()), 1, 1)
+        year = int(self.year.get())
+        today = (
+            D.today()
+            if D.today().isocalendar().year == year
+            else D.fromisocalendar(year, 1, 1)
+        )
         old = next(
             (t for t in ts if t[0] == i),
             (
@@ -364,7 +471,7 @@ class App(tk.Tk):
 
         def save(v):
             n = v["name"].strip()
-            a, b = date(v["start"]), date(v["finish"])
+            a, b = parse(v["start"]), parse(v["finish"])
             h = number(v["hours"])
             p, e = ps[v["parent"]], em[v["employee"]]
             if not n or b < a or not 0 <= h <= 1000:
@@ -388,6 +495,30 @@ class App(tk.Tk):
                     )
                 ):
                     updates = shifted(children, delta)
+            warnings = []
+            if p is not None:
+                parent = next(t for t in ts if t[0] == p)
+                diff = deviation(a, b, date(parent[4]), date(parent[5]))
+                if diff:
+                    warnings.append(f"«{n}» относительно «{parent[1]}»\n{diff}")
+            if i:
+                moved = {key: (date(start), date(end)) for start, end, key in updates}
+                for child in ts:
+                    if child[3] == i:
+                        start, end = moved.get(
+                            child[0], (date(child[4]), date(child[5]))
+                        )
+                        diff = deviation(start, end, a, b)
+                        if diff:
+                            warnings.append(f"«{child[1]}» относительно «{n}»\n{diff}")
+            if warnings:
+                text = "\n\n".join(warnings[:4])
+                if len(warnings) > 4:
+                    text += f"\nЕщё отклонений: {len(warnings)-4}"
+                if not messagebox.askyesno(
+                    "Выход за сроки родителя", text + "\n\nСохранить с отклонением?"
+                ):
+                    return False
             values = (n, e, p, str(a), str(b), h)
             with write(self.db, expected):
                 if i:
@@ -420,11 +551,18 @@ class App(tk.Tk):
                     next((k for k, v in ps.items() if v == old[3]), "Нет"),
                     list(ps),
                 ),
-                ("start", "Начало (ГГГГ-ММ-ДД)", old[4], None),
-                ("finish", "Окончание (ГГГГ-ММ-ДД)", old[5], None),
+                ("start", "Начало (ДД.ММ.ГГГГ)", display(date(old[4])), None),
+                ("finish", "Окончание (ДД.ММ.ГГГГ)", display(date(old[5])), None),
                 ("hours", "Часов за полную неделю", old[6], None),
             ],
             save,
+            suggest=(
+                None
+                if i
+                else lambda label: (
+                    suggested_start(ps[label], ts) if ps[label] is not None else None
+                )
+            ),
         )
 
     def delete_task(self, i):
@@ -440,6 +578,33 @@ class App(tk.Tk):
             "Удаление", "Удалить задачу и все её подзадачи?\n" + warning
         ) and self.apply_change(remove, self):
             self.refresh()
+
+    def show_hint(self, event, text):
+        c = self.gantt
+        c.delete("hint")
+        x = c.canvasx(max(0, min(event.x, c.winfo_width() - 350)))
+        y = c.canvasy(event.y + 18 if event.y + 75 < c.winfo_height() else event.y - 60)
+        label = c.create_text(
+            x + 6,
+            y + 5,
+            text=text,
+            anchor="nw",
+            tags="hint",
+            fill="#582c07",
+            state="disabled",
+        )
+        _, _, right, bottom = c.bbox(label)
+        bg = c.create_rectangle(
+            x,
+            y,
+            right + 6,
+            bottom + 5,
+            fill="#fff6de",
+            outline="#d78a37",
+            tags="hint",
+            state="disabled",
+        )
+        c.tag_lower(bg, label)
 
     def refresh(self):
         try:
@@ -481,8 +646,8 @@ class App(tk.Tk):
                     "    " * d + t[1],
                     names[t[2]],
                     tn.get(t[3], ""),
-                    t[4],
-                    t[5],
+                    display(date(t[4])),
+                    display(date(t[5])),
                     t[6],
                 ),
             )
@@ -502,6 +667,15 @@ class App(tk.Tk):
                 c.create_text(
                     x + 23, 30, text=w.strftime("%d.%m"), font=("Segoe UI", 8)
                 )
+        bounds = {t[0]: (date(t[4]), date(t[5])) for t in ts}
+        self.gantt.create_text(
+            12,
+            34,
+            anchor="w",
+            text="Оранжевый — вне сроков родителя",
+            fill="#a44807",
+            font=("Segoe UI", 8),
+        )
         for r, (t, d) in enumerate(ordered):
             y = 46 + r * 30
             self.gantt.create_text(
@@ -513,22 +687,38 @@ class App(tk.Tk):
             )
             for j, w in enumerate(weeks):
                 x = 270 + j * 46
-                active = (
-                    D.fromisoformat(t[4]) <= w + dt.timedelta(days=6)
-                    and D.fromisoformat(t[5]) >= w
-                )
                 self.gantt.create_rectangle(
-                    x,
-                    y,
-                    x + 46,
-                    y + 29,
-                    fill=(
-                        ("#64748b" if t[0] in parents else "#2876b5")
-                        if active
-                        else "#f1f5f9"
-                    ),
-                    outline="white",
+                    x, y, x + 46, y + 29, fill="#f1f5f9", outline="white"
                 )
+            a, b = bounds[t[0]]
+            parent = bounds.get(t[3])
+            for start, end, outside in segments(
+                a, b, parent, weeks[0], weeks[-1] + dt.timedelta(days=7)
+            ):
+                color = (
+                    "#e17818"
+                    if outside
+                    else "#64748b" if t[0] in parents else "#2876b5"
+                )
+                item = self.gantt.create_rectangle(
+                    270 + start * 46 / 7,
+                    y + 3,
+                    270 + end * 46 / 7,
+                    y + 26,
+                    fill=color,
+                    outline="",
+                    tags=("outside" if outside else "plan",),
+                )
+                if outside:
+                    hint = deviation(a, b, *parent)
+                    self.gantt.tag_bind(
+                        item,
+                        "<Enter>",
+                        lambda event, msg=hint: self.show_hint(event, msg),
+                    )
+                    self.gantt.tag_bind(
+                        item, "<Leave>", lambda event: self.gantt.delete("hint")
+                    )
         for r, e in enumerate(es):
             y = 46 + r * 34
             self.load.create_text(10, y + 16, anchor="w", text=e[1])
