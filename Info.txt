@@ -1,0 +1,3 @@
+База данных автоматически создаётся при первом запуске по адресу:
+
+%LOCALAPPDATA%\WorkloadPlanner\planner.sqlite3
