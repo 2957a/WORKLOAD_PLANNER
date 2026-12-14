@@ -184,3 +184,79 @@ class PlannerTests(unittest.TestCase):
         rows = p.snapshot(self.db)[1]
         self.assertEqual(rows[1], self.app.rows[1][1])
         self.assertEqual(rows[2][5], "2026-01-05")
+
+    def template(self):
+        self.app.catalog = p.tpl.catalog(self.db)
+        self.form(p.App.edit_template, None)(
+            name="Проверка", category="КД", count="2", hours="37,5"
+        )
+        self.app.catalog = p.tpl.catalog(self.db)
+        return self.app.catalog[0]
+
+    def test_assignment_keeps_norm(self):
+        template = self.template()
+        self.assertEqual(template.total, 75)
+        self.form(p.App.edit_task, None)(
+            template=template.label,
+            name="Своя проверка",
+            hours="20",
+            start="1.3.2027",
+            finish="2.3.2027",
+        )
+        self.refresh()
+        self.assertEqual(self.app.rows[1][-1][4:], ("2027-03-01", "2027-03-02", 20))
+        self.form(p.App.edit_template, template.id)(count="3")
+        self.app.catalog = p.tpl.catalog(self.db)
+        self.assertEqual(p.tpl.norm(self.db, 4), template)
+        p.App.delete_template(self.app, template.id)
+        self.assertEqual(p.tpl.catalog(self.db), [])
+        self.form(p.App.edit_task, 4)(hours="10")
+        self.refresh()
+        self.assertEqual(p.tpl.norm(self.db, 4), template)
+        p.App.delete_task(self.app, 4)
+        self.assertIsNone(p.tpl.norm(self.db, 4))
+
+    def test_catalog_conflict(self):
+        template = self.template()
+        save = self.form(p.App.edit_task, None)
+        self.form(p.App.edit_template, template.id)(count="3")
+        with self.assertRaises(p.Conflict):
+            save(template=template.label, name="Работа")
+        self.assertEqual(p.snapshot(self.db), self.app.rows)
+
+    def test_duration_validation(self):
+        for count in ("0", "-3", "2,5", ""):
+            with self.assertRaises(ValueError):
+                p.tpl.workdays(count, p.tpl.DAYS)
+        with self.assertRaises(ValueError):
+            p.tpl.finish(p.D.max, 2)
+        for offset in range(7):
+            start = p.D(2026, 12, 28) + p.dt.timedelta(days=offset)
+            for days in range(1, 32):
+                end = p.tpl.finish(start, days)
+                self.assertLess(end.weekday(), 5)
+                self.assertEqual(p.duration(start, end)[1], days)
+
+    def test_project_preview(self):
+        t = self.template()
+        rows = p.tpl.schedule(p.D(2026, 12, 26), [t, t])
+        self.assertEqual(rows[0][1:], (p.D(2026, 12, 28), p.D(2027, 1, 8)))
+        self.assertEqual(rows[1][1:], (p.D(2027, 1, 11), p.D(2027, 1, 22)))
+        self.assertEqual(p.snapshot(self.db), self.app.rows)
+
+    def test_upgrade(self):
+        legacy = self.path.with_name("legacy.sqlite3")
+        with closing(sqlite3.connect(legacy)) as old:
+            self.db.backup(old)
+            old.executescript(
+                "DROP TABLE task_norms; DROP TABLE task_templates; PRAGMA user_version=0;"
+            )
+        for _ in range(2):
+            with closing(p.connect(legacy)) as db:
+                self.assertEqual(p.snapshot(db), self.app.rows)
+                self.assertEqual(p.tpl.catalog(db), [])
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (1,))
+        (backup,) = legacy.parent.glob("legacy-pre-alpha3-*.sqlite3")
+        with closing(sqlite3.connect(backup)) as db:
+            self.assertEqual(p.snapshot(db), self.app.rows)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (0,))

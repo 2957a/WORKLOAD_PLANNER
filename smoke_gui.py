@@ -19,7 +19,7 @@ def main():
             app.year.set("2026")
             app.refresh()
             app.update()
-            assert app.winfo_viewable() and len(app.tabs.tabs()) == 4
+            assert app.winfo_viewable() and len(app.tabs.tabs()) == 5
             assert len(app.tt.get_children()) == 1
             labels = [
                 app.load.itemcget(i, "text")
@@ -42,6 +42,56 @@ def main():
             ).invoke()
             app.update()
             assert planner.snapshot(db)[0][0][2] == 37.5
+            app.edit_template(None)
+            app.update()
+            form = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
+            )
+            fields = {
+                w.grid_info()["row"]: w
+                for w in form.winfo_children()
+                if isinstance(w, planner.ttk.Entry)
+            }
+            fields[0].insert(0, "Разработка")
+            fields[1].insert(0, "Проект")
+            next(
+                w
+                for w in form.winfo_children()
+                if isinstance(w, planner.ttk.Button) and w.cget("text") == "Сохранить"
+            ).invoke()
+            app.update()
+            app.search.set("ПРОЕКТ")
+            assert len(app.template_table.get_children()) == 1
+            app.search.set("Другой")
+            assert not app.template_table.get_children()
+            app.search.set("")
+            app.preview_project()
+            app.update()
+            preview = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
+            )
+            bar = next(
+                w for w in preview.winfo_children() if isinstance(w, planner.ttk.Frame)
+            )
+            add = next(
+                w
+                for w in bar.winfo_children()
+                if isinstance(w, planner.ttk.Button)
+                and w.cget("text") == "Добавить этап"
+            )
+            add.invoke()
+            add.invoke()
+            assert (
+                len(
+                    next(
+                        w
+                        for w in preview.winfo_children()
+                        if isinstance(w, planner.ttk.Treeview)
+                    ).get_children()
+                )
+                == 2
+            )
+            preview.destroy()
             app.edit_task(None)
             app.update()
             form = next(
@@ -52,15 +102,20 @@ def main():
                 for w in form.winfo_children()
                 if isinstance(w, planner.ttk.Entry)
             }
-            fields[0].insert(0, "Подзадача")
-            fields[2].current(1)
-            fields[2].event_generate("<<ComboboxSelected>>")
-            app.update()
-            assert fields[3].get() == "05.01.2026"
+            for row in [0, 3]:
+                fields[row].current(1)
+                fields[row].event_generate("<<ComboboxSelected>>")
+                app.update()
+            assert fields[1].get() == "Разработка"
+            assert fields[4].get() == "05.01.2026"
+            assert fields[7].get() == "09.01.2026"
+            fields[5].delete(0, "end")
+            fields[5].insert(0, "2")
+            assert fields[7].get() == "16.01.2026"
             buttons = [
                 w for w in form.winfo_children() if isinstance(w, planner.ttk.Button)
             ]
-            next(w for w in buttons if w.grid_info()["row"] == 4).invoke()
+            next(w for w in buttons if w.grid_info()["row"] == 7).invoke()
             app.update()
             cal = next(
                 w for w in form.winfo_children() if isinstance(w, planner.tk.Toplevel)
@@ -78,7 +133,7 @@ def main():
             click("▶")
             click("◀")
             click("12")
-            assert fields[4].get() == "12.01.2026"
+            assert fields[7].get() == "12.01.2026" and not fields[5].get()
             from unittest.mock import patch
 
             with patch.object(
@@ -87,6 +142,7 @@ def main():
                 next(w for w in buttons if w.cget("text") == "Сохранить").invoke()
                 confirm.assert_called_once()
             app.update()
+            assert planner.tpl.norm(db, 2).days == 5
             assert app.tt.item("2", "values")[4] == "12.01.2026"
             assert len(app.gantt.find_withtag("outside")) == 1
         finally:

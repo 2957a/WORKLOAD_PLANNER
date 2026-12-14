@@ -1,3 +1,5 @@
+import re
+import templates as tpl
 from date_picker import display, parse, popup
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -15,8 +17,10 @@ def connect(path):
     db = sqlite3.connect(path, timeout=2)
     try:
         db.execute("PRAGMA foreign_keys=ON")
-        db.executescript(
-            """CREATE TABLE IF NOT EXISTS employees(id INTEGER PRIMARY KEY,name TEXT NOT NULL,capacity REAL NOT NULL CHECK(capacity>0)); CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,name TEXT NOT NULL,employee INTEGER NOT NULL REFERENCES employees(id),parent INTEGER REFERENCES tasks(id) ON DELETE CASCADE,start TEXT NOT NULL,finish TEXT NOT NULL,hours REAL NOT NULL CHECK(hours>=0));"""
+        tpl.migrate(
+            db,
+            path,
+            """CREATE TABLE IF NOT EXISTS employees(id INTEGER PRIMARY KEY,name TEXT NOT NULL,capacity REAL NOT NULL CHECK(capacity>0)); CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,name TEXT NOT NULL,employee INTEGER NOT NULL REFERENCES employees(id),parent INTEGER REFERENCES tasks(id) ON DELETE CASCADE,start TEXT NOT NULL,finish TEXT NOT NULL,hours REAL NOT NULL CHECK(hours>=0));""",
         )
         return db
     except Exception:
@@ -195,7 +199,7 @@ class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 2")
+        self.title("Workload Planner 1.1 Alpha 3")
         self.geometry("1250x760")
         self.minsize(850, 500)
         style = ttk.Style(self)
@@ -228,6 +232,23 @@ class App(tk.Tk):
             self.edit_employee,
             self.delete_employee,
         )
+        self.search = tk.StringVar()
+        self.template_table = self.make_table(
+            "Справочник задач",
+            ("name", "category", "duration", "hours", "total", "note"),
+            (
+                "Типовая задача",
+                "Категория",
+                "Срок",
+                "Часов / нед.",
+                "Всего часов",
+                "Примечание",
+            ),
+            self.edit_template,
+            self.delete_template,
+            True,
+        )
+        self.search.trace_add("write", self.filter_catalog)
         self.tt = self.make_table(
             "Задачи",
             ("name", "employee", "parent", "start", "finish", "hours"),
@@ -257,7 +278,7 @@ class App(tk.Tk):
         self.status.pack(fill="x")
         self.refresh()
 
-    def make_table(self, title, cols, labels, edit, delete):
+    def make_table(self, title, cols, labels, edit, delete, catalog=False):
         f = ttk.Frame(self.tabs, padding=8)
         self.tabs.add(f, text=title)
         b = ttk.Frame(f)
@@ -278,6 +299,12 @@ class App(tk.Tk):
                 delete(int(tree.selection()[0])) if tree.selection() else None
             ),
         ).pack(side="left")
+        if catalog:
+            ttk.Label(b, text="Поиск").pack(side="left", padx=(16, 4))
+            ttk.Entry(b, textvariable=self.search, width=22).pack(side="left")
+            ttk.Button(
+                b, text="Предпросмотр проекта", command=self.preview_project
+            ).pack(side="right")
         tree.bind(
             "<Double-1>",
             lambda e: edit(int(tree.selection()[0])) if tree.selection() else None,
@@ -291,13 +318,14 @@ class App(tk.Tk):
         tree.pack(fill="both", expand=True, pady=8)
         return tree
 
-    def dialog(self, title, fields, save, suggest=None):
+    def dialog(self, title, fields, save, suggest=None, choices=None):
         w = tk.Toplevel(self)
         w.title(title)
         w.transient(self)
         w.grab_set()
         w.resizable(False, False)
         vs = {}
+        widgets = {}
         for i, (key, label, value, options) in enumerate(fields):
             ttk.Label(w, text=label).grid(row=i, column=0, sticky="w", padx=12, pady=6)
             v = tk.StringVar(value=str(value))
@@ -309,6 +337,7 @@ class App(tk.Tk):
                 if options is not None
                 else ttk.Entry(w, textvariable=v, width=46)
             )
+            widgets[key] = widget
             widget.grid(row=i, column=1, padx=12, pady=6)
 
             if key in ("start", "finish"):
@@ -330,7 +359,8 @@ class App(tk.Tk):
                         except ValueError:
                             span = dt.timedelta(days=4)
                         vs["start"].set(display(start))
-                        vs["finish"].set(display(start + min(span, D.max - start)))
+                        if not vs["count"].get().strip():
+                            vs["finish"].set(display(start + min(span, D.max - start)))
                     except OverflowError:
                         messagebox.showwarning(
                             "Дата",
@@ -340,28 +370,74 @@ class App(tk.Tk):
 
                 widget.bind("<<ComboboxSelected>>", fill)
 
-        if "start" in vs:
-            summary = ttk.Label(w)
+        if "count" in vs:
+            summary = ttk.Label(w, justify="left")
             summary.grid(row=len(fields), column=0, columnspan=3, pady=6)
 
             def update_summary(*args):
                 try:
-                    days, work = duration(
-                        parse(vs["start"].get()), parse(vs["finish"].get())
-                    )
                     hours = number(vs["hours"].get())
                     if not 0 <= hours <= 1000:
                         raise ValueError()
-                    text = f"Календарных дней: {days}    Рабочих: {work}    По ставке задачи: {work*hours/5:.2f} ч".replace(
-                        ".", ","
-                    )
+                    if "start" not in vs:
+                        work = tpl.workdays(vs["count"].get(), vs["unit"].get())
+                        text = f"Рабочих дней: {work}    Всего: {work*hours/5:.2f} ч"
+                    else:
+                        a = parse(vs["start"].get())
+                        days, work = duration(a, parse(vs["finish"].get()))
+                        if vs["count"].get().strip() and work != tpl.workdays(
+                            vs["count"].get(), vs["unit"].get()
+                        ):
+                            raise ValueError()
+                        text = f"План: {days} кал. дн.    {work} раб. дн.    {hours:g} ч/нед.    Всего: {work*hours/5:.2f} ч"
+                        item = choices[vs["template"].get()]
+                        if item:
+                            text += f"\nНорматив: {item.days} раб. дн.    {item.hours:g} ч/нед.    Всего: {item.total:.2f} ч"
+                            text += f"\nОтклонение: {work-item.days:+} раб. дн. ({100*(work-item.days)/item.days:+.1f}%)    {hours-item.hours:+g} ч/нед.    {work*hours/5-item.total:+.2f} ч"
+                    summary.configure(text=re.sub(r"(?<=\d)\.(?=\d)", ",", text))
                 except ValueError:
-                    text = "Проверьте даты и часы"
-                summary.configure(text=text)
+                    summary.configure(text="Проверьте срок и часы")
 
-            for key in ("start", "finish", "hours"):
-                vs[key].trace_add("write", update_summary)
+            for key in ("count", "unit", "hours", "start", "finish", "template"):
+                if key in vs:
+                    vs[key].trace_add("write", update_summary)
             update_summary()
+
+        if choices:
+            calculating = False
+
+            def apply_duration(*args):
+                nonlocal calculating
+                if not vs["count"].get().strip():
+                    return
+                try:
+                    days = tpl.workdays(vs["count"].get(), vs["unit"].get())
+                    end = tpl.finish(parse(vs["start"].get()), days)
+                except ValueError:
+                    return
+                calculating = True
+                try:
+                    vs["finish"].set(display(end))
+                finally:
+                    calculating = False
+
+            def from_template(event):
+                item = choices[vs["template"].get()]
+                if item:
+                    vs["name"].set(item.name)
+                    vs["hours"].set(str(item.hours).replace(".", ","))
+                    vs["unit"].set(item.unit)
+                    vs["count"].set(str(item.count))
+
+            widgets["template"].bind("<<ComboboxSelected>>", from_template)
+            for key in ("count", "unit", "start"):
+                vs[key].trace_add("write", apply_duration)
+
+            def manual_end(*args):
+                if not calculating:
+                    vs["count"].set("")
+
+            vs["finish"].trace_add("write", manual_end)
 
         def go():
             if self.apply_change(lambda: save({k: v.get() for k, v in vs.items()}), w):
@@ -392,6 +468,162 @@ class App(tk.Tk):
                 parent=parent,
             )
         return False
+
+    def filter_catalog(self, *args):
+        query = self.search.get().strip().casefold()
+        tree = self.template_table
+        tree.delete(*tree.get_children())
+        for item in self.catalog:
+            if query not in f"{item.category} {item.name}".casefold():
+                continue
+            tree.insert(
+                "",
+                "end",
+                iid=str(item.id),
+                values=(
+                    item.name,
+                    item.category,
+                    f"{item.count} {'нед.' if item.unit==tpl.WEEKS else 'дн.'}",
+                    f"{item.hours:g}".replace(".", ","),
+                    f"{item.total:.2f}".replace(".", ","),
+                    item.note,
+                ),
+            )
+
+    def edit_template(self, i):
+        expected = self.catalog
+        old = next(
+            (t for t in expected if t.id == i),
+            tpl.Template(0, "", "", 1, tpl.WEEKS, 40, ""),
+        )
+
+        def save(v):
+            name = v["name"].strip()
+            category = v["category"].strip()
+            hours = number(v["hours"])
+            tpl.workdays(v["count"], v["unit"])
+            if not name or not 0 <= hours <= 1000:
+                raise ValueError("Укажите название и часы от 0 до 1000.")
+            if any(
+                t.id != i
+                and t.category.casefold() == category.casefold()
+                and t.name.casefold() == name.casefold()
+                for t in expected
+            ):
+                raise ValueError("В этой категории уже есть такая задача.")
+            values = (
+                name,
+                category,
+                int(v["count"]),
+                v["unit"],
+                hours,
+                v["note"].strip(),
+            )
+            with write(self.db, self.rows):
+                if tpl.catalog(self.db) != expected:
+                    raise Conflict("Справочник изменился. Повторите операцию.")
+                if i:
+                    self.db.execute(
+                        "UPDATE task_templates SET name=?,category=?,amount=?,unit=?,hours=?,note=? WHERE id=?",
+                        (*values, i),
+                    )
+                else:
+                    self.db.execute(
+                        "INSERT INTO task_templates(name,category,amount,unit,hours,note) VALUES(?,?,?,?,?,?)",
+                        values,
+                    )
+
+        self.dialog(
+            "Типовая задача",
+            [
+                ("name", "Название", old.name, None),
+                ("category", "Категория", old.category, None),
+                ("count", "Продолжительность", old.count, None),
+                ("unit", "Единица срока", old.unit, [tpl.DAYS, tpl.WEEKS]),
+                ("hours", "Часов за полную неделю", old.hours, None),
+                ("note", "Примечание", old.note, None),
+            ],
+            save,
+        )
+
+    def delete_template(self, i):
+        def remove():
+            with write(self.db, self.rows):
+                if tpl.catalog(self.db) != self.catalog:
+                    raise Conflict("Справочник изменился. Повторите операцию.")
+                self.db.execute("DELETE FROM task_templates WHERE id=?", (i,))
+
+        if messagebox.askyesno(
+            "Справочник",
+            "Удалить типовую задачу? Назначенные работы и их нормативы сохранятся.",
+        ) and self.apply_change(remove, self):
+            self.refresh()
+
+    def preview_project(self):
+        if not self.catalog:
+            messagebox.showinfo("Проект", "Сначала добавьте типовые задачи.")
+            return
+        w = tk.Toplevel(self)
+        w.title("Предпросмотр проекта • без сохранения")
+        w.transient(self)
+        w.grab_set()
+        bar = ttk.Frame(w, padding=10)
+        bar.pack(fill="x")
+        ttk.Label(bar, text="Начало").pack(side="left")
+        start = tk.StringVar(value=display(D.today()))
+        ttk.Entry(bar, width=12, textvariable=start).pack(side="left", padx=6)
+        cal = ttk.Button(bar, text="Календарь", command=lambda: popup(w, cal, start))
+        cal.pack(side="left")
+        items = {t.label: t for t in self.catalog}
+        choice = ttk.Combobox(bar, state="readonly", values=list(items), width=36)
+        choice.current(0)
+        choice.pack(side="left", padx=6)
+        steps = []
+        tree = ttk.Treeview(
+            w, columns=("name", "start", "end", "hours"), show="headings", height=10
+        )
+        for key, label in zip(tree["columns"], ["Этап", "Начало", "Окончание", "Часы"]):
+            tree.heading(key, text=label)
+        tree.pack(fill="both", expand=True, padx=10)
+        summary = ttk.Label(w, padding=10)
+        summary.pack(side="left")
+
+        def draw(*args):
+            tree.delete(*tree.get_children())
+            try:
+                for idx, (step, a, b) in enumerate(
+                    tpl.schedule(parse(start.get()), steps)
+                ):
+                    tree.insert(
+                        "",
+                        "end",
+                        iid=str(idx),
+                        values=(step.name, display(a), display(b), f"{step.total:g}"),
+                    )
+                summary.configure(
+                    text=f"Этапов: {len(steps)}    Рабочих дней: {sum(t.days for t in steps)}    Часов: {sum(t.total for t in steps):g}"
+                )
+            except ValueError as exc:
+                summary.configure(text=str(exc))
+
+        def add():
+            steps.append(items[choice.get()])
+            draw()
+            if not tree.get_children():
+                steps.pop()
+            else:
+                tree.yview_moveto(1)
+
+        def remove():
+            if tree.selection():
+                steps.pop(int(tree.selection()[0]))
+                draw()
+
+        ttk.Button(bar, text="Добавить этап", command=add).pack(side="left")
+        ttk.Button(w, text="Закрыть", command=w.destroy).pack(side="right", padx=10)
+        ttk.Button(w, text="Убрать выбранный этап", command=remove).pack(side="right")
+        start.trace_add("write", draw)
+        draw()
 
     def edit_employee(self, i):
         expected = self.rows
@@ -444,6 +676,17 @@ class App(tk.Tk):
         if not es:
             messagebox.showinfo("Задачи", "Сначала добавьте сотрудника.")
             return
+        try:
+            catalog = tpl.catalog(self.db)
+            saved = tpl.norm(self.db, i)
+        except sqlite3.Error:
+            messagebox.showerror("Справочник", "Не удалось загрузить нормативы.")
+            return
+        choices = {tpl.MANUAL: None}
+        if saved:
+            choices[tpl.SAVED + " — " + saved.name] = saved
+        choices.update({t.label: t for t in catalog})
+        initial = tpl.SAVED + " — " + saved.name if saved else tpl.MANUAL
         year = int(self.year.get())
         today = (
             D.today()
@@ -478,6 +721,12 @@ class App(tk.Tk):
                 raise ValueError(
                     "Укажите название, окончание не раньше начала и часы от 0 до 1000."
                 )
+            item = choices[v["template"]]
+            if (
+                v["count"].strip()
+                and tpl.finish(a, tpl.workdays(v["count"], v["unit"])) != b
+            ):
+                raise ValueError("Проверьте продолжительность и дату окончания.")
             updates = []
             if i:
                 warning = parent_warning(old, ts) if p != old[3] else ""
@@ -521,6 +770,11 @@ class App(tk.Tk):
                     return False
             values = (n, e, p, str(a), str(b), h)
             with write(self.db, expected):
+                if tpl.norm(self.db, i) != saved or (
+                    item and item != saved and item not in tpl.catalog(self.db)
+                ):
+                    raise Conflict("Норматив изменился. Откройте задачу повторно.")
+                key = i
                 if i:
                     self.db.executemany(
                         "UPDATE tasks SET start=?,finish=? WHERE id=?", updates
@@ -530,14 +784,17 @@ class App(tk.Tk):
                         values + (i,),
                     )
                 else:
-                    self.db.execute(
+                    key = self.db.execute(
                         "INSERT INTO tasks(name,employee,parent,start,finish,hours) VALUES (?,?,?,?,?,?)",
                         values,
-                    )
+                    ).lastrowid
+                if item != saved:
+                    tpl.assign(self.db, key, item)
 
         self.dialog(
             "Задача",
             [
+                ("template", "Типовая задача", initial, list(choices)),
                 ("name", "Название", old[1], None),
                 (
                     "employee",
@@ -552,10 +809,13 @@ class App(tk.Tk):
                     list(ps),
                 ),
                 ("start", "Начало (ДД.ММ.ГГГГ)", display(date(old[4])), None),
+                ("count", "Срок (пусто — по датам)", "", None),
+                ("unit", "Единица срока", tpl.DAYS, [tpl.DAYS, tpl.WEEKS]),
                 ("finish", "Окончание (ДД.ММ.ГГГГ)", display(date(old[5])), None),
                 ("hours", "Часов за полную неделю", old[6], None),
             ],
             save,
+            choices=choices,
             suggest=(
                 None
                 if i
@@ -611,6 +871,7 @@ class App(tk.Tk):
             with self.db:
                 self.db.execute("BEGIN")
                 es, ts = snapshot(self.db)
+                self.catalog = tpl.catalog(self.db)
             ordered = ordered_tasks(ts)
             names = {e[0]: e[1] for e in es}
             for t in ts:
@@ -630,6 +891,7 @@ class App(tk.Tk):
                 self.destroy()
             return
         self.rows = es, ts
+        self.filter_catalog()
         tn = {t[0]: t[1] for t in ts}
         parents = {t[3] for t in ts}
         weeks = weeks_for(int(self.year.get()))
