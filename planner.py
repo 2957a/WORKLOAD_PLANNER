@@ -1,4 +1,6 @@
 import execution
+import settings
+from version import VERSION
 import timeline as tl
 import re
 import templates as tpl
@@ -11,7 +13,7 @@ import sqlite3, os, datetime as dt
 from pathlib import Path
 
 D = dt.date
-ROOT = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "WorkloadPlanner"
+ROOT = settings.data()
 
 
 def connect(path):
@@ -244,7 +246,7 @@ class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 5.2")
+        self.title(f"Workload Planner {VERSION}")
         self.geometry("1250x760")
         self.minsize(1000, 540)
         self.opened = set()
@@ -409,15 +411,21 @@ class App(tk.Tk):
         footer.pack(side="bottom", fill="x", before=self.tabs)
         self.status = tk.Label(footer, bg="#eef2f8", fg=tl.NAVY, padx=15, pady=6)
         self.status.pack(side="left")
+        def check_updates():
+            try:
+                settings.launch("Launcher.exe","--check")
+            except OSError:
+                messagebox.showerror("Обновления","Не удалось открыть Launcher.exe.")
+        tk.Button(footer,text="Проверить обновления",bg="#eef2f8",fg=tl.NAVY,relief="flat",command=check_updates).pack(side="right")
         tk.Button(
             footer,
-            text="V1.1 Alpha 5.2   ⓘ",
+            text=f"V{VERSION}   ⓘ",
             bg="#eef2f8",
             fg=tl.NAVY,
             relief="flat",
             command=lambda: messagebox.showinfo(
                 "О программе",
-                f"Workload Planner V1.1 Alpha 5.2\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
+                f"Workload Planner V{VERSION}\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
             ),
         ).pack(side="right", padx=10)
         self.refresh()
@@ -1610,11 +1618,34 @@ class App(tk.Tk):
         self.redraw()
 
 
-if __name__ == "__main__":
+def main():
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--version",action="version",version=VERSION)
+    parser.add_argument("--shutdown",action="store_true")
+    parser.add_argument("--updated",action="store_true")
+    args=parser.parse_args()
+    if args.shutdown:
+        settings.shutdown(ROOT)
+        return
     try:
-        with closing(connect(ROOT / "planner.sqlite3")) as db:
-            App(db).mainloop()
-    except (OSError, sqlite3.Error):
-        messagebox.showerror(
-            "Ошибка открытия базы", f"Проверьте доступ к базе данных в папке {ROOT}."
-        )
+        with settings.lock(ROOT/"running.lock"):
+            (ROOT/"shutdown.request").unlink(missing_ok=True)
+            with closing(connect(ROOT/"planner.sqlite3")) as db:
+                app=App(db)
+                settings.watch(app,ROOT)
+                if args.updated and os.getenv("WP_READY"):
+                    def ready():
+                        app.update_idletasks()
+                        (ROOT/("ready-"+os.environ["WP_READY"])).write_text(VERSION)
+                    app.after(600,ready)
+                app.mainloop()
+    except BlockingIOError:
+        messagebox.showinfo("Workload Planner","Программа уже запущена.")
+    except (OSError,sqlite3.Error):
+        if args.updated:
+            raise SystemExit(1)
+        messagebox.showerror("Ошибка открытия базы",f"Проверьте доступ к базе данных в папке {ROOT}.")
+
+if __name__=="__main__":
+    main()
