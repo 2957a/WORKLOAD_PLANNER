@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as d:
     )
     db.commit()
     a = p.App(db)
-    a.title("ДЕМОНСТРАЦИЯ • изменения не сохраняются • Workload Planner Alpha 5.1")
+    a.title("ДЕМОНСТРАЦИЯ • изменения не сохраняются • Workload Planner Alpha 5.2")
     a.anchor = p.D(2026, 12, 14)
     a.year.set("2026")
     a.chart.compare.set(True)

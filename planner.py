@@ -102,6 +102,30 @@ def date(value):
     raise ValueError("Введите существующую дату в формате ГГГГ-ММ-ДД.")
 
 
+ROOT_LABEL = "Без проекта"
+DIRECT = "Непосредственно в проекте"
+
+
+def project_options(rows, editing):
+    excluded = (
+        {editing} | {t[0] for t in descendants(editing, rows)}
+        if editing is not None
+        else set()
+    )
+    projects = {ROOT_LABEL: {"—": None}}
+    for task, depth in ordered_tasks(rows):
+        key, name = task[:2]
+        if key in excluded:
+            continue
+        if not depth:
+            project = f"{key} — {name}"
+            projects[project] = {DIRECT: key}
+        else:
+            indent = "    " * min(depth - 1, 10)
+            projects[project][f"{indent}{key} — {name}"] = key
+    return projects
+
+
 def suggested_start(parent, rows):
     previous = next((t for t in reversed(rows) if t[3] == parent), None)
     if previous is None:
@@ -220,7 +244,7 @@ class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 5.1")
+        self.title("Workload Planner 1.1 Alpha 5.2")
         self.geometry("1250x760")
         self.minsize(1000, 540)
         self.opened = set()
@@ -372,6 +396,7 @@ class App(tk.Tk):
             self.edit_task,
             self.delete_task,
         )
+        self.tt.bind("<Button-3>", self.task_menu)
         self.chart = tl.Grid(self.tabs, self)
         self.capacity = tl.Grid(self.tabs, self, True)
         self.gantt = self.chart.body
@@ -386,13 +411,13 @@ class App(tk.Tk):
         self.status.pack(side="left")
         tk.Button(
             footer,
-            text="V1.1 Alpha 5.1   ⓘ",
+            text="V1.1 Alpha 5.2   ⓘ",
             bg="#eef2f8",
             fg=tl.NAVY,
             relief="flat",
             command=lambda: messagebox.showinfo(
                 "О программе",
-                f"Workload Planner V1.1 Alpha 5.1\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
+                f"Workload Planner V1.1 Alpha 5.2\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
             ),
         ).pack(side="right", padx=10)
         self.refresh()
@@ -748,7 +773,10 @@ class App(tk.Tk):
         b = ttk.Frame(f)
         b.pack(fill="x")
         ttk.Button(
-            b, style="Gold.TButton", text="+ Добавить", command=lambda: edit(None)
+            b,
+            style="Gold.TButton",
+            text="+ Задача" if title == "Задачи" else "+ Добавить",
+            command=lambda: edit(None),
         ).pack(side="left")
         tree = ttk.Treeview(f, columns=cols, show="headings", selectmode="browse")
         ttk.Button(
@@ -766,6 +794,11 @@ class App(tk.Tk):
             ),
         ).pack(side="left")
         if title == "Задачи":
+            ttk.Button(
+                b,
+                text="+ Проект",
+                command=lambda: self.edit_task(None, project_only=True),
+            ).pack(side="left", padx=4)
             cols = cols[1:]
             tree.configure(columns=cols, show="tree headings")
             tree.heading("#0", text=labels[0])
@@ -798,9 +831,11 @@ class App(tk.Tk):
         tree.pack(fill="both", expand=True, pady=8)
         return tree
 
-    def dialog(self, title, fields, save, suggest=None, choices=None):
+    def dialog(self, title, fields, save, suggest=None, choices=None, projects=None):
         w = tk.Toplevel(self)
         w.title(title)
+        if choices:
+            w.configure(bg="white")
         w.transient(self)
         w.grab_set()
         w.resizable(False, False)
@@ -833,7 +868,7 @@ class App(tk.Tk):
 
                 def fill(event):
                     try:
-                        start = suggest(vs["parent"].get())
+                        start = suggest(vs["project"].get(), vs["parent"].get())
                         if start is None:
                             return
                         try:
@@ -854,6 +889,50 @@ class App(tk.Tk):
                         )
 
                 widget.bind("<<ComboboxSelected>>", fill)
+
+        if projects:
+            project = widgets["project"]
+            parent = widgets["parent"]
+            project.configure(state="normal")
+
+            def update_project(*args):
+                label = vs["project"].get()
+                options = projects.get(label)
+                project.configure(
+                    values=(
+                        list(projects)
+                        if options
+                        else [
+                            k
+                            for k in projects
+                            if label.strip().casefold() in k.casefold()
+                        ]
+                    )
+                )
+                parent.configure(
+                    values=list(options or {}),
+                    state="readonly" if options and len(options) > 1 else "disabled",
+                )
+                vs["parent"].set(next(iter(options), "") if options else "")
+                if suggest and options:
+                    fill(None)
+
+            def search_project():
+                project.focus_set()
+                if project.get() in projects:
+                    project.selection_range(0, "end")
+                elif project["values"]:
+                    project.event_generate("<Down>")
+                else:
+                    messagebox.showinfo("Поиск", "Проекты не найдены.", parent=w)
+
+            ttk.Button(w, text="Поиск", command=search_project).grid(
+                row=project.grid_info()["row"], column=2, padx=(0, 12)
+            )
+            project.bind("<FocusIn>", lambda e: project.selection_range(0, "end"))
+            vs["project"].trace_add("write", update_project)
+            if len(projects[vs["project"].get()]) == 1:
+                parent.configure(state="disabled")
 
         if "count" in vs:
             summary = ttk.Label(w, justify="left")
@@ -976,11 +1055,11 @@ class App(tk.Tk):
                 ),
             )
 
-    def edit_template(self, i):
+    def edit_template(self, i, preset=None):
         expected = self.catalog
         old = next(
             (t for t in expected if t.id == i),
-            tpl.Template(0, "", "", 1, tpl.WEEKS, 40, ""),
+            preset or tpl.Template(0, "", "", 1, tpl.WEEKS, 40, ""),
         )
 
         def save(v):
@@ -1158,16 +1237,71 @@ class App(tk.Tk):
         ):
             self.refresh()
 
-    def edit_task(self, i):
+    def task_menu(self, event):
+        if event.widget == self.tt:
+            row = self.tt.identify_row(event.y)
+            if not row:
+                return
+            key = int(row)
+        else:
+            pos = int(event.widget.canvasy(event.y) // self.chart.rh)
+            if not 0 <= pos < len(self.chart.rows):
+                return
+            key = self.chart.rows[pos][0][0]
+        self.tt.selection_set(str(key))
+        self.tt.focus(str(key))
+        self.redraw()
+        task = next(t for t in self.rows[1] if t[0] == key)
+
+        def save_template():
+            days = duration(date(task[4]), date(task[5]))[1]
+            self.edit_template(
+                None,
+                tpl.Template(
+                    0,
+                    task[1],
+                    "",
+                    max(1, days),
+                    tpl.DAYS,
+                    task[6],
+                    "",
+                    self.colors.get(key, tl.BLUE),
+                ),
+            )
+
+        menu = tk.Menu(self, tearoff=False)
+        menu.add_command(
+            label="Добавить подзадачу",
+            command=lambda: self.edit_task(None, parent_id=key),
+        )
+        menu.add_command(
+            label="Добавить задачу рядом",
+            command=lambda: self.edit_task(None, parent_id=task[3]),
+        )
+        menu.add_separator()
+        menu.add_command(label="Изменить", command=lambda: self.edit_task(key))
+        menu.add_command(
+            label="Дублировать задачу без подзадач",
+            command=lambda: self.edit_task(None, duplicate=key),
+        )
+        menu.add_command(label="Внести факт", command=lambda: execution.edit(self, key))
+        menu.add_command(label="Сохранить как типовую задачу", command=save_template)
+        menu.add_separator()
+        menu.add_command(label="Удалить", command=lambda: self.delete_task(key))
+        menu.bind("<Unmap>", lambda e: self.after_idle(menu.destroy))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def edit_task(self, i, *, parent_id=None, project_only=False, duplicate=None):
         expected = self.rows
         es, ts = expected
         if not es:
             messagebox.showinfo("Задачи", "Сначала добавьте сотрудника.")
             return
         try:
+            source = duplicate if duplicate is not None else i
             catalog = tpl.catalog(self.db)
-            saved = tpl.norm(self.db, i)
-            original_color = tpl.task_color(self.db, i)
+            saved = tpl.norm(self.db, source)
+            original_color = tpl.task_color(self.db, source)
         except sqlite3.Error:
             messagebox.showerror("Справочник", "Не удалось загрузить нормативы.")
             return
@@ -1182,30 +1316,65 @@ class App(tk.Tk):
             if D.today().isocalendar().year == year
             else D.fromisocalendar(year, 1, 1)
         )
+        if parent_id is not None:
+            try:
+                today = suggested_start(parent_id, ts)
+            except OverflowError:
+                messagebox.showwarning(
+                    "Дата",
+                    "Укажите начало вручную. Следующая рабочая дата вне диапазона.",
+                )
         old = next(
-            (t for t in ts if t[0] == i),
+            (t for t in ts if t[0] == source),
             (
                 None,
                 "",
                 es[0][0],
-                None,
+                parent_id,
                 str(today),
-                str(today + dt.timedelta(days=4)),
+                str(today + min(D.max - today, dt.timedelta(days=4))),
                 20,
             ),
         )
+        if duplicate is not None:
+            old = (None, old[1] + " (копия)", *old[2:])
         em = {f"{e[0]} — {e[1]}": e[0] for e in es}
-        excluded = {i} | {t[0] for t in descendants(i, ts)} if i else set()
-        ps = {
-            "Нет": None,
-            **{f"{t[0]} — {t[1]}": t[0] for t in ts if t[0] not in excluded},
-        }
+        projects = project_options(ts, i)
+        project, parent_label = next(
+            (root, label)
+            for root, parents in projects.items()
+            for label, key in parents.items()
+            if key == old[3]
+        )
+        location = (
+            []
+            if project_only
+            else [
+                ("project", "Проект (поиск)", project, list(projects)),
+                (
+                    "parent",
+                    "Родительская задача",
+                    parent_label,
+                    list(projects[project]),
+                ),
+            ]
+        )
+
+        def suggest(root, label):
+            key = projects[root][label]
+            return suggested_start(key, ts) if key is not None else None
 
         def save(v):
             n = v["name"].strip()
             a, b = parse(v["start"]), parse(v["finish"])
             h = number(v["hours"])
-            p, e = ps[v["parent"]], em[v["employee"]]
+            e = em[v["employee"]]
+            try:
+                p = None if project_only else projects[v["project"]][v["parent"]]
+            except KeyError:
+                raise ValueError(
+                    "Выберите проект и родительскую задачу из списка."
+                ) from None
             if not n or b < a or not 0 <= h <= 1000:
                 raise ValueError(
                     "Укажите название, окончание не раньше начала и часы от 0 до 1000."
@@ -1260,8 +1429,8 @@ class App(tk.Tk):
             values = (n, e, p, str(a), str(b), h)
             with write(self.db, expected):
                 if (
-                    tpl.task_color(self.db, i) != original_color
-                    or tpl.norm(self.db, i) != saved
+                    tpl.task_color(self.db, source) != original_color
+                    or tpl.norm(self.db, source) != saved
                     or (item and item != saved and item not in tpl.catalog(self.db))
                 ):
                     raise Conflict("Норматив изменился. Откройте задачу повторно.")
@@ -1280,11 +1449,16 @@ class App(tk.Tk):
                         values,
                     ).lastrowid
                 tpl.set_color(self.db, key, tl.valid_color(v["color"]))
-                if item != saved:
+                if item != saved or duplicate is not None:
                     tpl.assign(self.db, key, item)
+            if p is not None and (i is None or old[3] != p):
+                parents = {t[0]: t[3] for t in ts}
+                while p is not None:
+                    self.opened.add(p)
+                    p = parents[p]
 
         self.dialog(
-            "Задача",
+            "Новый проект" if project_only else "Задача",
             [
                 ("template", "Типовая задача", initial, list(choices)),
                 ("name", "Название", old[1], None),
@@ -1294,12 +1468,7 @@ class App(tk.Tk):
                     next(k for k, v in em.items() if v == old[2]),
                     list(em),
                 ),
-                (
-                    "parent",
-                    "Родительская задача",
-                    next((k for k, v in ps.items() if v == old[3]), "Нет"),
-                    list(ps),
-                ),
+                *location,
                 ("start", "Начало (ДД.ММ.ГГГГ)", display(date(old[4])), None),
                 ("count", "Срок (пусто — по датам)", "", None),
                 ("unit", "Единица срока", tpl.DAYS, [tpl.DAYS, tpl.WEEKS]),
@@ -1309,13 +1478,8 @@ class App(tk.Tk):
             ],
             save,
             choices=choices,
-            suggest=(
-                None
-                if i
-                else lambda label: (
-                    suggested_start(ps[label], ts) if ps[label] is not None else None
-                )
-            ),
+            projects=None if project_only else projects,
+            suggest=None if i or project_only or duplicate is not None else suggest,
         )
 
     def delete_task(self, i):

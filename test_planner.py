@@ -44,6 +44,29 @@ class PlannerTests(unittest.TestCase):
     def move(self):
         self.form(p.App.edit_task, 1)(start="05.01.2026", finish="09.01.2026")
 
+    def test_project_options(self):
+        rows = self.app.rows[1] + [(4, "А", 1, None, "2026-01-01", "2026-01-31", 40)]
+        choices = p.project_options(rows, None)
+        self.assertEqual(list(choices), [p.ROOT_LABEL, "1 — А", "4 — А"])
+        self.assertEqual(list(choices["1 — А"].values()), [1, 2, 3])
+        self.assertEqual(list(choices["4 — А"].values()), [4])
+        self.assertEqual(p.project_options(rows, 2)["1 — А"], {p.DIRECT: 1})
+        self.assertNotIn("1 — А", p.project_options(rows, 1))
+
+    def test_move_between_projects(self):
+        self.db.execute(
+            "INSERT INTO tasks VALUES(4,'Г',1,NULL,'2025-12-29','2026-01-02',40)"
+        )
+        self.db.commit()
+        self.refresh()
+        save = self.form(p.App.edit_task, 2)
+        with self.assertRaises(ValueError):
+            save(project="4 — Г", parent="3 — В")
+        save(project="4 — Г", parent=p.DIRECT)
+        rows = p.snapshot(self.db)[1]
+        self.assertEqual(rows[1][3:], (4, *self.app.rows[1][1][4:]))
+        self.assertEqual(rows[2][3], 2)
+
     def test_move_and_reopen(self):
         self.move()
         with closing(p.connect(self.path)) as db:
@@ -84,7 +107,7 @@ class PlannerTests(unittest.TestCase):
             other.execute("UPDATE tasks SET parent=1 WHERE id=2")
             other.commit()
         with self.assertRaises(p.Conflict):
-            save(parent="2 — Б")
+            save(project="2 — Б", parent=p.DIRECT)
         self.assertEqual(len(p.ordered_tasks(p.snapshot(self.db)[1])), 3)
 
     def test_cycle_rollback(self):

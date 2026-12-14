@@ -326,11 +326,12 @@ class Grid:
             ).pack(side="left", padx=2)
 
         if not load:
-            button("+ Задача", lambda: app.edit_task(None), 10, True)
+            button("+ Задача", lambda: app.edit_task(None), 9, True)
+            button("+ Проект", lambda: app.edit_task(None, project_only=True), 9)
             button("Изменить", lambda: app.act(app.edit_task), 9)
             button("Удалить", lambda: app.act(app.delete_task), 8)
-            button("⊟ Свернуть всё", lambda: app.expand(False), 14)
-            button("⊞ Развернуть всё", lambda: app.expand(True), 16)
+            button("⊟ Свернуть", lambda: app.expand(False), 11)
+            button("⊞ Развернуть", lambda: app.expand(True), 13)
         else:
             ttk.Label(bar, text="Загрузка за полную неделю", font=self.bold).pack(
                 side="left"
@@ -463,6 +464,7 @@ class Grid:
             w.bind("<Button-4>", self.wheel)
             w.bind("<Button-5>", self.wheel)
             if not load:
+                w.bind("<Button-3>", app.task_menu)
                 w.bind("<Button-1>", self.select)
                 w.bind("<Double-1>", self.edit)
 

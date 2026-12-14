@@ -146,15 +146,15 @@ def main():
                 fields[row].event_generate("<<ComboboxSelected>>")
                 app.update()
             assert fields[1].get() == "Разработка"
-            assert fields[4].get() == "05.01.2026"
-            assert fields[7].get() == "09.01.2026"
-            fields[5].delete(0, "end")
-            fields[5].insert(0, "2")
-            assert fields[7].get() == "16.01.2026"
+            assert fields[5].get() == "05.01.2026"
+            assert fields[8].get() == "09.01.2026"
+            fields[6].delete(0, "end")
+            fields[6].insert(0, "2")
+            assert fields[8].get() == "16.01.2026"
             buttons = [
                 w for w in form.winfo_children() if isinstance(w, planner.ttk.Button)
             ]
-            next(w for w in buttons if w.grid_info()["row"] == 7).invoke()
+            next(w for w in buttons if w.grid_info()["row"] == 8).invoke()
             app.update()
             cal = next(
                 w for w in form.winfo_children() if isinstance(w, planner.tk.Toplevel)
@@ -172,7 +172,7 @@ def main():
             click("▶")
             click("◀")
             click("12")
-            assert fields[7].get() == "12.01.2026" and not fields[5].get()
+            assert fields[8].get() == "12.01.2026" and not fields[6].get()
             from unittest.mock import patch
 
             with patch.object(
@@ -185,8 +185,7 @@ def main():
             assert planner.tpl.task_color(db, 2) == planner.tl.PALETTE[2]
             assert str(app.year_box.cget("justify")) == "center"
             assert app.tt.item("2", "values")[3] == "12.01.2026"
-            assert len(app.chart.rows) == 1 and 1 in app.warnings
-            app.toggle(1)
+            assert len(app.chart.rows) == 2 and 1 in app.warnings
             app.update()
             assert len(app.gantt.find_withtag("outside")) == 1
             assert app.gantt.find_withtag("hatch")
@@ -195,6 +194,29 @@ def main():
                 for i in app.gantt.find_withtag("plan")
             )
             assert any("Норматив" in msg for msg in app.hints.values())
+            app.chart.labels.event_generate("<Button-3>", x=75, y=app.chart.rh + 5)
+            app.update()
+            menu = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Menu)
+            )
+            menu.unpost()
+            menu.invoke(0)
+            app.update()
+            form = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
+            )
+            fields = {
+                w.grid_info()["row"]: w
+                for w in form.winfo_children()
+                if isinstance(w, planner.ttk.Entry)
+            }
+            assert fields[4].get() == "2 — Разработка"
+            assert fields[5].get() == "05.01.2026"
+            fields[3].set("ПРОВ")
+            assert fields[3]["values"] == ("1 — Проверка",) and not fields[4].get()
+            fields[3].current(0)
+            assert fields[4].get() == planner.DIRECT and fields[5].get() == "13.01.2026"
+            form.destroy()
             app.compact.set(True)
             app.redraw()
             app.update()
