@@ -86,7 +86,7 @@ def palette(owner, var):
     return box
 
 
-def hatch(canvas, x1, top, x2, bottom):
+def hatch(canvas, x1, top, x2, bottom, ink="#884004"):
     height = bottom - top
     for offset in range(0, int(x2 - x1 + height), 7):
         x = x1 + offset
@@ -98,7 +98,7 @@ def hatch(canvas, x1, top, x2, bottom):
                 top + x - start,
                 end,
                 top + x - end,
-                fill="#884004",
+                fill=ink,
                 state="disabled",
                 tags="hatch",
             )
@@ -332,9 +332,11 @@ class Grid:
             if load
             else [(GROUP, "Проект"), (BLUE, "Задача"), (ORANGE, "Выход за сроки")]
         )
+        self.legend_items = ttk.Frame(legend)
+        self.legend_items.pack(side="left")
         for color, text in entries + [(RED, "Сегодня")]:
-            legend_mark(legend, color)
-            ttk.Label(legend, text=text).pack(side="left", padx=(0, 12))
+            legend_mark(self.legend_items, color)
+            ttk.Label(self.legend_items, text=text).pack(side="left", padx=(0, 12))
         ttk.Checkbutton(
             legend, text="Компактно", variable=app.compact, command=app.redraw
         ).pack(side="right", padx=6)
@@ -345,6 +347,44 @@ class Grid:
             self.filter_button.pack(side="right", padx=8)
         box = ttk.Frame(self.frame)
         box.pack(fill="both", expand=True)
+        if not load:
+            self.compare = tk.BooleanVar(value=False)
+            self.show_card = tk.BooleanVar(value=False)
+            ttk.Checkbutton(
+                legend, text="План — Факт", variable=self.compare, command=app.redraw
+            ).pack(side="right")
+            ttk.Checkbutton(
+                legend, text="Карточка", variable=self.show_card, command=app.redraw
+            ).pack(side="right")
+            self.key = ttk.Label(
+                self.frame,
+                text="Сверху — исходный план   •   Снизу — факт   •   Синий — в работе   •   Зелёный — завершено   •   Красная штриховка — просрочка   •   Оранжевая — за сроками родителя",
+                padding=5,
+            )
+            self.card = ttk.Frame(box, padding=10)
+            self.card.grid(row=0, column=3, rowspan=3, sticky="ns")
+            self.card.grid_remove()
+            self.title = ttk.Label(self.card, font=self.bold, wraplength=244)
+            self.title.pack(anchor="w", pady=6)
+            self.action = ttk.Button(
+                self.card,
+                text="Внести факт",
+                command=app.edit_execution,
+                style="Gold.TButton",
+            )
+            self.action.pack(fill="x", pady=6)
+            self.details = tk.Text(
+                self.card,
+                width=30,
+                height=1,
+                wrap="word",
+                relief="flat",
+                font=self.reg,
+                foreground=NAVY,
+                spacing3=5,
+            )
+            self.details.pack(fill="both", expand=True)
+            self.box = box
         box.columnconfigure(1, weight=1)
         box.rowconfigure(1, weight=1)
 
@@ -452,6 +492,8 @@ class Grid:
             return
         t, d = self.rows[index]
         k = t[0]
+        if self.compare.get():
+            self.show_card.set(True)
         self.app.tt.selection_set(str(k))
         self.app.tt.focus(str(k))
         if (

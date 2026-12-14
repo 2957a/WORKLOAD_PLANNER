@@ -1,3 +1,4 @@
+import execution
 import timeline as tl
 import re
 import templates as tpl
@@ -219,7 +220,7 @@ class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 4.1")
+        self.title("Workload Planner 1.1 Alpha 5")
         self.geometry("1250x760")
         self.minsize(1000, 540)
         self.opened = set()
@@ -384,13 +385,13 @@ class App(tk.Tk):
         self.status.pack(side="left")
         tk.Button(
             footer,
-            text="V1.1 Alpha 4.1   ⓘ",
+            text="V1.1 Alpha 5   ⓘ",
             bg="#eef2f8",
             fg=tl.NAVY,
             relief="flat",
             command=lambda: messagebox.showinfo(
                 "О программе",
-                f"Workload Planner V1.1 Alpha 4.1\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
+                f"Workload Planner V1.1 Alpha 5\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
             ),
         ).pack(side="right", padx=10)
         self.refresh()
@@ -464,6 +465,76 @@ class App(tk.Tk):
         self.scale.set(options[max(0, min(index + n, len(options) - 1))])
         self.redraw(True)
 
+    def edit_execution(self):
+        self.act(lambda key: execution.edit(self, key))
+
+    def update_card(self, grid, visible, names):
+        if grid.compare.get():
+            grid.legend_items.pack_forget()
+            grid.key.pack(side="bottom", fill="x", before=grid.box)
+        else:
+            grid.key.pack_forget()
+            grid.legend_items.pack(side="left")
+        if not grid.show_card.get():
+            grid.card.grid_remove()
+            return
+        grid.card.grid()
+        key = self.selected()
+        task = next((t for t, _ in visible if t[0] == key), None)
+        grid.title.configure(text=task[1][:65] if task else "Выберите задачу")
+        grid.action.configure(state="normal" if task else "disabled")
+        grid.details.configure(state="normal")
+        grid.details.delete("1.0", "end")
+        if task:
+            a, b = date(task[4]), date(task[5])
+            hours = None if key in self.parents else duration(a, b)[1] * task[6] / 5
+            text = self.records[key].details(a, b, hours, D.today())
+            grid.details.insert("end", names[task[2]] + "\n" + text)
+        grid.details.configure(state="disabled")
+
+    def draw_execution(self, key, parent, first, last, y, unit, info, a, b):
+        rec = self.records[key]
+        h = self.chart.rh
+        info.extend(["Текущий план указан выше", rec.details(a, b, None, D.today())])
+        hint = "\n".join(info)
+        for start, end, outside in segments(
+            rec.baseline, rec.deadline, parent, first, last
+        ):
+            x1, x2 = start * unit, end * unit
+            top, bottom = y - h * 0.37, y - h * 0.06
+            item = self.gantt.create_rectangle(
+                x1,
+                top,
+                x2,
+                bottom,
+                fill=tl.ORANGE if outside else "#d3e3fa",
+                outline="#789ccc",
+                tags=("bar", "outside" if outside else "plan"),
+            )
+            self.hints[item] = hint
+            if outside:
+                tl.hatch(self.gantt, x1, top, x2, bottom)
+        if not rec.start:
+            return
+        for start, end, late in segments(
+            rec.start, rec.finish or D.today(), (D.min, rec.deadline), first, last
+        ):
+            x1, x2 = start * unit, end * unit
+            top, bottom = y + h * 0.04, y + h * 0.39
+            color = "#ffcdc7" if late else "#16826e" if rec.finish else tl.BLUE
+            item = self.gantt.create_rectangle(
+                x1,
+                top,
+                x2,
+                bottom,
+                fill=color,
+                outline=tl.darker(color),
+                tags=("bar", "late" if late else "actual"),
+            )
+            self.hints[item] = hint
+            if late:
+                tl.hatch(self.gantt, x1, top, x2, bottom, tl.RED)
+
     def redraw(self, reset=False):
         if self.pending is not None:
             self.after_cancel(self.pending)
@@ -486,6 +557,15 @@ class App(tk.Tk):
                 ids = [key] + [t[0] for t in descendants(key, ts)]
                 first = min(bounds[k][0] for k in ids)
                 end = max(bounds[k][1] for k in ids)
+                if self.chart.compare.get():
+                    for k in ids:
+                        rec = self.records[k]
+                        first = min(first, rec.baseline, rec.start or rec.baseline)
+                        end = max(
+                            end,
+                            rec.deadline,
+                            rec.finish or (D.today() if rec.start else rec.deadline),
+                        )
                 if first.year < 2 or end.year >= 9999 or (end - first).days > 3660:
                     self.scale.set("Год")
                     messagebox.showinfo(
@@ -510,6 +590,7 @@ class App(tk.Tk):
                 )
             }
             visible = [row for row in visible if row[0][0] in keep]
+        self.update_card(grid, visible, names)
         grid.rows = visible
         unit = grid.axes(
             first,
@@ -567,6 +648,23 @@ class App(tk.Tk):
                 diff = deviation(a, b, *parent)
                 if diff:
                     info.append(diff)
+            if grid.compare.get():
+                self.draw_execution(
+                    t[0],
+                    (
+                        (self.records[t[3]].baseline, self.records[t[3]].deadline)
+                        if parent
+                        else None
+                    ),
+                    first,
+                    last,
+                    y,
+                    unit,
+                    info,
+                    a,
+                    b,
+                )
+                continue
             for start, end, outside in segments(a, b, parent, first, last):
                 x1, x2 = start * unit, end * unit
                 color = (
@@ -1265,6 +1363,7 @@ class App(tk.Tk):
             with self.db:
                 self.db.execute("BEGIN")
                 es, ts = snapshot(self.db)
+                self.records = execution.read(self.db)
                 self.catalog = tpl.catalog(self.db)
                 self.colors = {
                     k: tl.valid_color(color)

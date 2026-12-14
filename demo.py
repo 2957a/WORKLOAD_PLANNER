@@ -44,11 +44,24 @@ with tempfile.TemporaryDirectory() as d:
         item = p.tpl.Template(key, name, category, days, p.tpl.DAYS, 40, "", color)
         db.execute("INSERT INTO task_templates VALUES(?,?,?,?,?,?,?,?)", item)
         p.tpl.assign(db, key, item)
+    db.executemany(
+        "UPDATE execution SET started=?,ended=?,progress=?,spent=?,reason=? WHERE task=?",
+        [
+            ("2026-10-01", "2026-10-12", 100, 64, "", 2),
+            ("2026-10-14", "2026-11-04", 100, 120, "Изменение размеров детали", 3),
+            ("2026-10-29", "2026-11-20", 100, 132, "", 4),
+            ("2026-11-23", "2026-12-03", 100, 72, "Дополнительная проверка", 5),
+            ("2026-12-04", None, 60, 48, "", 6),
+        ],
+    )
     db.commit()
     a = p.App(db)
-    a.title("ДЕМОНСТРАЦИЯ • изменения не сохраняются • Workload Planner Alpha 4.1")
+    a.title("ДЕМОНСТРАЦИЯ • изменения не сохраняются • Workload Planner Alpha 5")
     a.anchor = p.D(2026, 12, 14)
     a.year.set("2026")
+    a.chart.compare.set(True)
+    a.tt.selection_set("3")
+    a.chart.show_card.set(True)
     a.toggle(1)
     a.toggle(9)
     try:

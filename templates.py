@@ -76,13 +76,13 @@ def migrate(db, path, schema):
     with db:
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version == 2:
+        if version == 3:
             return
-        if version not in (0, 1):
+        if version not in (0, 1, 2):
             raise sqlite3.DatabaseError("Неизвестная версия базы")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
             backup = path.with_name(
-                f"{path.stem}-pre-alpha41-{datetime.now():%Y%m%d-%H%M%S-%f}.sqlite3"
+                f"{path.stem}-pre-alpha5-{datetime.now():%Y%m%d-%H%M%S-%f}.sqlite3"
             )
             backup.touch(exist_ok=False)
             with closing(sqlite3.connect(path)) as source, closing(
@@ -112,14 +112,26 @@ def migrate(db, path, schema):
                 f"""CREATE TABLE task_norms(task INTEGER PRIMARY KEY REFERENCES tasks(id)
                 ON DELETE CASCADE, source_id INTEGER NOT NULL,{fields})"""
             )
-        for table in ("task_templates", "task_norms"):
-            db.execute(
-                f"ALTER TABLE {table} ADD COLUMN color TEXT NOT NULL DEFAULT '{DEFAULT_COLOR}'"
-            )
-        db.execute("""CREATE TABLE task_colors(
+        if version < 2:
+            for table in ("task_templates", "task_norms"):
+                db.execute(
+                    f"ALTER TABLE {table} ADD COLUMN color TEXT NOT NULL DEFAULT '{DEFAULT_COLOR}'"
+                )
+            db.execute("""CREATE TABLE task_colors(
+                task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                color TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE execution(
             task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-            color TEXT NOT NULL)""")
-        db.execute("PRAGMA user_version=2")
+            baseline_start TEXT NOT NULL, baseline_finish TEXT NOT NULL,
+            started TEXT, ended TEXT, progress INTEGER NOT NULL DEFAULT 0 CHECK(progress BETWEEN 0 AND 100),
+            spent REAL CHECK(spent>=0), reason TEXT NOT NULL DEFAULT '')""")
+        db.execute(
+            "INSERT INTO execution(task,baseline_start,baseline_finish) SELECT id,start,finish FROM tasks"
+        )
+        db.execute("""CREATE TRIGGER capture_plan AFTER INSERT ON tasks BEGIN
+            INSERT INTO execution(task,baseline_start,baseline_finish) VALUES(new.id,new.start,new.finish);
+            END""")
+        db.execute("PRAGMA user_version=3")
 
 
 def catalog(db):

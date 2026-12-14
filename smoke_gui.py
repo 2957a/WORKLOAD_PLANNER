@@ -30,6 +30,35 @@ def main():
                 if app.load.type(i) == "text"
             ]
             assert labels.count("60%") == 2
+            app.chart.compare.set(True)
+            app.chart.labels.event_generate("<Button-1>", x=75, y=10)
+            app.update()
+            assert app.chart.card.winfo_ismapped()
+            app.chart.action.invoke()
+            app.update()
+            form = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
+            )
+            fields = [
+                w for w in form.winfo_children() if isinstance(w, planner.ttk.Entry)
+            ]
+            for field, value in zip(
+                fields, ["06.01.2026", "09.01.2026", "70", "12,5", "Контроль"]
+            ):
+                field.delete(0, "end")
+                field.insert(0, value)
+            next(
+                w
+                for w in form.winfo_children()
+                if isinstance(w, planner.ttk.Button) and w["text"] == "Сохранить"
+            ).invoke()
+            app.update()
+            assert app.records[1].progress == 100 and app.records[1].spent == 12.5
+            assert app.gantt.find_withtag("late") and app.gantt.find_withtag("actual")
+            assert "+2 кал." in app.chart.details.get("1.0", "end")
+            app.chart.compare.set(False)
+            app.chart.show_card.set(False)
+            app.redraw()
             app.edit_employee(1)
             app.update()
             form = next(

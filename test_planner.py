@@ -242,19 +242,55 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(rows[1][1:], (p.D(2027, 1, 11), p.D(2027, 1, 22)))
         self.assertEqual(p.snapshot(self.db), self.app.rows)
 
+    def test_migrate_alpha41(self):
+        oldpath = self.path.with_name("alpha41.sqlite3")
+        with closing(sqlite3.connect(oldpath)) as old:
+            self.db.backup(old)
+            old.executescript(
+                "DROP TRIGGER capture_plan; DROP TABLE execution; PRAGMA user_version=2;"
+            )
+        with closing(p.connect(oldpath)) as db:
+            self.assertEqual(p.snapshot(db), self.app.rows)
+            db.execute("UPDATE tasks SET finish='2026-02-01' WHERE id=2")
+            db.execute(
+                "UPDATE execution SET started='2026-01-01', progress=30 WHERE task=2"
+            )
+            db.commit()
+        with closing(p.connect(oldpath)) as db:
+            rec = p.execution.read(db)[2]
+            self.assertEqual(rec.deadline, p.D(2026, 1, 2))
+            self.assertEqual(rec.progress, 30)
+            db.execute("DELETE FROM tasks WHERE id=1")
+            self.assertFalse(p.execution.read(db))
+        self.assertEqual(len(list(oldpath.parent.glob("alpha41-pre-alpha5-*"))), 1)
+
+    def test_execution_dates(self):
+        v = dict(start="01.01.2026", finish="", progress="45", spent="3,5", reason="")
+        today = p.D(2026, 1, 5)
+        self.assertEqual(p.execution.values(v, today)[2:4], (45, 3.5))
+        for changes in [
+            dict(start=""),
+            dict(finish="31.12.2025"),
+            dict(finish="06.01.2026"),
+            dict(progress="100"),
+            dict(spent="nan"),
+        ]:
+            with self.assertRaises(ValueError):
+                p.execution.values({**v, **changes}, today)
+
     def test_upgrade(self):
         legacy = self.path.with_name("legacy.sqlite3")
         with closing(sqlite3.connect(legacy)) as old:
             self.db.backup(old)
             old.executescript(
-                "DROP TABLE task_colors; DROP TABLE task_norms; DROP TABLE task_templates; PRAGMA user_version=0;"
+                "DROP TRIGGER capture_plan; DROP TABLE execution; DROP TABLE task_colors; DROP TABLE task_norms; DROP TABLE task_templates; PRAGMA user_version=0;"
             )
         for _ in range(2):
             with closing(p.connect(legacy)) as db:
                 self.assertEqual(p.snapshot(db), self.app.rows)
                 self.assertEqual(p.tpl.catalog(db), [])
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
-        (backup,) = legacy.parent.glob("legacy-pre-alpha41-*.sqlite3")
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (3,))
+        (backup,) = legacy.parent.glob("legacy-pre-alpha5-*.sqlite3")
         with closing(sqlite3.connect(backup)) as db:
             self.assertEqual(p.snapshot(db), self.app.rows)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (0,))
