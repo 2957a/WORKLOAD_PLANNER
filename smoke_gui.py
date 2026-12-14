@@ -194,13 +194,16 @@ def main():
                 for i in app.gantt.find_withtag("plan")
             )
             assert any("Норматив" in msg for msg in app.hints.values())
-            app.chart.labels.event_generate("<Button-3>", x=75, y=app.chart.rh + 5)
-            app.update()
+            # Нативное меню Windows блокирует поток до щелчка пользователя.
+            with patch.object(planner.tk.Menu, "tk_popup") as popup:
+                app.chart.labels.event_generate("<Button-3>", x=75, y=app.chart.rh + 5)
+                app.update()
+                popup.assert_called_once()
             menu = next(
                 w for w in app.winfo_children() if isinstance(w, planner.tk.Menu)
             )
-            menu.unpost()
             menu.invoke(0)
+            menu.destroy()
             app.update()
             form = next(
                 w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
@@ -298,7 +301,7 @@ def main():
             assert not errors, errors
         finally:
             app.destroy()
-    print("Проверка окна пройдена")
+    print("GUI OK")
 
 
 if __name__ == "__main__":

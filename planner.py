@@ -411,12 +411,21 @@ class App(tk.Tk):
         footer.pack(side="bottom", fill="x", before=self.tabs)
         self.status = tk.Label(footer, bg="#eef2f8", fg=tl.NAVY, padx=15, pady=6)
         self.status.pack(side="left")
+
         def check_updates():
             try:
-                settings.launch("Launcher.exe","--check")
+                settings.launch("Launcher.exe", "--check")
             except OSError:
-                messagebox.showerror("Обновления","Не удалось открыть Launcher.exe.")
-        tk.Button(footer,text="Проверить обновления",bg="#eef2f8",fg=tl.NAVY,relief="flat",command=check_updates).pack(side="right")
+                messagebox.showerror("Обновления", "Не удалось открыть Launcher.exe.")
+
+        tk.Button(
+            footer,
+            text="Проверить обновления",
+            bg="#eef2f8",
+            fg=tl.NAVY,
+            relief="flat",
+            command=check_updates,
+        ).pack(side="right")
         tk.Button(
             footer,
             text=f"V{VERSION}   ⓘ",
@@ -1620,32 +1629,58 @@ class App(tk.Tk):
 
 def main():
     import argparse
-    parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version=VERSION)
-    parser.add_argument("--shutdown",action="store_true")
-    parser.add_argument("--updated",action="store_true")
-    args=parser.parse_args()
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--version", action="version", version=VERSION)
+    parser.add_argument("--shutdown", action="store_true")
+    parser.add_argument("--updated", action="store_true")
+    args = parser.parse_args()
     if args.shutdown:
         settings.shutdown(ROOT)
         return
     try:
-        with settings.lock(ROOT/"running.lock"):
-            (ROOT/"shutdown.request").unlink(missing_ok=True)
-            with closing(connect(ROOT/"planner.sqlite3")) as db:
-                app=App(db)
-                settings.watch(app,ROOT)
-                if args.updated and os.getenv("WP_READY"):
+        import re
+
+        ticket = os.environ.pop("WP_READY", "") if args.updated else ""
+        if ticket and not re.fullmatch("[a-f0-9]{32}", ticket):
+            raise SystemExit(1)
+        with settings.running(ROOT, bool(ticket)):
+            (ROOT / "shutdown.request").unlink(missing_ok=True)
+            with closing(connect(ROOT / "planner.sqlite3")) as db:
+                app = App(db)
+                settings.watch(app, ROOT)
+                if ticket:
+                    app.withdraw()
+
                     def ready():
-                        app.update_idletasks()
-                        (ROOT/("ready-"+os.environ["WP_READY"])).write_text(VERSION)
-                    app.after(600,ready)
+                        marker = ROOT / ("ready-" + ticket)
+                        temporary = marker.with_suffix(".tmp")
+                        temporary.write_text(VERSION)
+                        temporary.replace(marker)
+
+                        def accept(attempts=300):
+                            if not marker.exists():
+                                app.deiconify()
+                            elif attempts:
+                                app.after(100, accept, attempts - 1)
+                            else:
+                                app.destroy()
+
+                        accept()
+
+                    app.after(600, ready)
                 app.mainloop()
     except BlockingIOError:
-        messagebox.showinfo("Workload Planner","Программа уже запущена.")
-    except (OSError,sqlite3.Error):
         if args.updated:
             raise SystemExit(1)
-        messagebox.showerror("Ошибка открытия базы",f"Проверьте доступ к базе данных в папке {ROOT}.")
+        messagebox.showinfo("Workload Planner", "Программа уже запущена.")
+    except (OSError, sqlite3.Error):
+        if args.updated:
+            raise SystemExit(1)
+        messagebox.showerror(
+            "Ошибка открытия базы", f"Проверьте доступ к базе данных в папке {ROOT}."
+        )
 
-if __name__=="__main__":
+
+if __name__ == "__main__":
     main()
