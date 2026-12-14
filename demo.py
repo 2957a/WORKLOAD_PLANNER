@@ -31,9 +31,22 @@ with tempfile.TemporaryDirectory() as d:
             "INSERT INTO tasks VALUES(?,?,?,?,?,?,40)",
             (i, name, (i - 2) % 5 + 1, parent, "2026-" + start, "2026-" + end),
         )
+    for key, index in [(2, 1), (3, 2), (5, 4), (6, 3), (8, 5), (10, 2), (11, 4)]:
+        p.tpl.set_color(db, key, p.tl.PALETTE[index])
+    for key, category, days in [
+        (2, "Анализ", 8),
+        (3, "Конструирование", 12),
+        (5, "Контроль", 5),
+        (6, "Согласование", 10),
+    ]:
+        name = db.execute("SELECT name FROM tasks WHERE id=?", (key,)).fetchone()[0]
+        color = p.tpl.task_color(db, key)
+        item = p.tpl.Template(key, name, category, days, p.tpl.DAYS, 40, "", color)
+        db.execute("INSERT INTO task_templates VALUES(?,?,?,?,?,?,?,?)", item)
+        p.tpl.assign(db, key, item)
     db.commit()
     a = p.App(db)
-    a.title("ДЕМОНСТРАЦИЯ • изменения не сохраняются • Workload Planner Alpha 4")
+    a.title("ДЕМОНСТРАЦИЯ • изменения не сохраняются • Workload Planner Alpha 4.1")
     a.anchor = p.D(2026, 12, 14)
     a.year.set("2026")
     a.toggle(1)

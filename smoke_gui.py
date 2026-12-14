@@ -55,6 +55,13 @@ def main():
                 for w in form.winfo_children()
                 if isinstance(w, planner.ttk.Entry)
             }
+            palette = next(
+                w for w in form.winfo_children() if isinstance(w, planner.ttk.Frame)
+            )
+            swatches = [
+                w for w in palette.winfo_children() if isinstance(w, planner.tk.Button)
+            ]
+            swatches[2].invoke()
             fields[0].insert(0, "Разработка")
             fields[1].insert(0, "Проект")
             next(
@@ -146,11 +153,44 @@ def main():
                 confirm.assert_called_once()
             app.update()
             assert planner.tpl.norm(db, 2).days == 5
+            assert planner.tpl.task_color(db, 2) == planner.tl.PALETTE[2]
+            assert str(app.year_box.cget("justify")) == "center"
             assert app.tt.item("2", "values")[3] == "12.01.2026"
             assert len(app.chart.rows) == 1 and 1 in app.warnings
             app.toggle(1)
             app.update()
             assert len(app.gantt.find_withtag("outside")) == 1
+            assert app.gantt.find_withtag("hatch")
+            assert any(
+                app.gantt.itemcget(i, "fill") == planner.tl.PALETTE[2]
+                for i in app.gantt.find_withtag("plan")
+            )
+            assert any("Норматив" in msg for msg in app.hints.values())
+            app.compact.set(True)
+            app.redraw()
+            app.update()
+            assert app.chart.rh < 43
+            app.gantt.event_generate("<Motion>", x=60, y=32)
+            app.update()
+            assert app.gantt.find_withtag("hover")
+            app.compact.set(False)
+            app.chart.filter_button.invoke()
+            app.update()
+            dialog = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
+            )
+            next(
+                w
+                for w in dialog.winfo_children()
+                if isinstance(w, planner.ttk.Checkbutton)
+            ).invoke()
+            next(
+                w
+                for w in dialog.winfo_children()
+                if isinstance(w, planner.ttk.Button) and w.cget("text") == "Применить"
+            ).invoke()
+            assert app.filters.get("late")
+            app.filters.clear()
             assert len(app.chart.rows) == 2 and app.tt.item("1", "open")
             app.refresh()
             app.update()

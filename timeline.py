@@ -1,6 +1,8 @@
 """Шкала времени с закреплёнными заголовками и названиями строк."""
 
+import re
 import tkinter as tk
+from tkinter import colorchooser
 from tkinter import ttk, font
 from datetime import date, timedelta
 from date_picker import MONTHS, display
@@ -9,12 +11,111 @@ NAVY = "#192536"
 GOLD = "#ffc328"
 LINE = "#d8e0ea"
 GROUP = "#273c58"
-BLUE = "#2177df"
+from templates import DEFAULT_COLOR as BLUE
+
 ORANGE = "#f28718"
 RED = "#d93638"
 SCALES = {"Месяц": 1, "Квартал": 3, "Полугодие": 6, "Год": 12}
 PROJECT = "Весь проект"
 DAY = timedelta(days=1)
+
+
+PALETTE = (
+    BLUE,
+    "#60a5fa",
+    "#a78bfa",
+    "#2bb5a5",
+    "#65b97a",
+    "#e5c568",
+    "#94a8bf",
+    "#dc8ec2",
+)
+SELECT = "#004acf"
+
+
+def valid_color(value):
+    if not re.fullmatch(r"#[a-fA-F0-9]{6}", value):
+        raise ValueError("Неверный цвет задачи.")
+    return value.lower()
+
+
+def darker(color):
+    return "#" + "".join(f"{round(int(color[i:i+2],16)*.68):02x}" for i in (1, 3, 5))
+
+
+def palette(owner, var):
+    box = ttk.Frame(owner)
+    swatches = {}
+
+    def choose():
+        value = colorchooser.askcolor(
+            color=var.get(), title="Цвет задачи", parent=owner
+        )[1]
+        if value:
+            var.set(value.lower())
+
+    for color in PALETTE:
+        button = tk.Button(
+            box,
+            bg=color,
+            activebackground=color,
+            width=2,
+            bd=1,
+            highlightthickness=0,
+            command=lambda c=color: var.set(c),
+        )
+        button.pack(side="left", padx=1)
+        swatches[color] = button
+    ttk.Button(box, text="Другой…", command=choose).pack(side="left", padx=5)
+    ttk.Button(box, text="Сбросить", command=lambda: var.set(BLUE)).pack(side="left")
+    sample = tk.Canvas(box, width=72, height=24, highlightthickness=0, bg="white")
+    sample.pack(side="left", padx=6)
+
+    def paint(*args):
+        value = var.get()
+        for color, button in swatches.items():
+            button.configure(
+                text="✓" if value == color else "",
+                relief="sunken" if color == value else "flat",
+            )
+        sample.delete("all")
+        sample.create_rectangle(1, 3, 70, 21, fill=value, outline=darker(value))
+
+    var.trace_add("write", paint)
+    paint()
+    return box
+
+
+def hatch(canvas, x1, top, x2, bottom):
+    height = bottom - top
+    for offset in range(0, int(x2 - x1 + height), 7):
+        x = x1 + offset
+        start = max(x1, x - height)
+        end = min(x2, x)
+        if end > start:
+            canvas.create_line(
+                start,
+                top + x - start,
+                end,
+                top + x - end,
+                fill="#884004",
+                state="disabled",
+                tags="hatch",
+            )
+
+
+def legend_mark(parent, color):
+    mark = tk.Canvas(parent, width=24, height=14, highlightthickness=0, bg="white")
+    mark.pack(side="left", padx=(8, 5))
+    if color == BLUE:
+        for i, c in enumerate([BLUE, PALETTE[2], PALETTE[3]]):
+            mark.create_rectangle(8 * i, 1, 8 * i + 7, 13, fill=c, outline=darker(c))
+    elif color == RED:
+        mark.create_line(0, 7, 24, 7, width=3, fill=color)
+    else:
+        mark.create_rectangle(0, 1, 23, 13, fill=color, outline=darker(color))
+        if color == ORANGE:
+            hatch(mark, 0, 1, 23, 13)
 
 
 def shift(d, n):
@@ -73,6 +174,106 @@ def fit(text, face, width):
     return text[:lo] + "…"
 
 
+def filtered(ordered, filters, colors, norms):
+    if not filters:
+        return ordered
+    keep = set()
+    roots = {}
+    groups = {t[3] for t, _ in ordered}
+    tasks = {t[0]: t for t, _ in ordered}
+    for t, _ in ordered:
+        k, _, employee, parent, a, b, _ = t
+        roots[k] = k if parent is None else roots[parent]
+        if "project" in filters and filters["project"] != roots[k]:
+            continue
+        if "employee" in filters and filters["employee"] != employee:
+            continue
+        if "color" in filters and (
+            k in groups or filters["color"] != colors.get(k, BLUE)
+        ):
+            continue
+        if "category" in filters and (
+            k not in norms or norms[k].category != filters["category"]
+        ):
+            continue
+        if filters.get("late") and (
+            parent is None or (a >= tasks[parent][4] and b <= tasks[parent][5])
+        ):
+            continue
+        keep.add(k)
+    for t, _ in reversed(ordered):
+        if t[0] in keep:
+            keep.add(t[3])
+    return [(t, d) for t, d in ordered if t[0] in keep]
+
+
+def filter_dialog(app):
+    w = tk.Toplevel(app)
+    w.title("Фильтры диаграммы Ганта")
+    w.transient(app)
+    w.grab_set()
+    es, ts = app.rows
+    options = [
+        ("employee", "Сотрудник", {f"{i} — {name}": i for i, name, _ in es}),
+        ("project", "Проект", {f"{t[0]} — {t[1]}": t[0] for t in ts if t[3] is None}),
+        (
+            "category",
+            "Категория",
+            {n.category: n.category for n in app.norms.values() if n.category},
+        ),
+        (
+            "color",
+            "Цвет",
+            {color: color for color in sorted(set(app.colors.values()) | {BLUE})},
+        ),
+    ]
+    fields = {}
+    for i, (key, label, values) in enumerate(options):
+        ttk.Label(w, text=label).grid(row=i, column=0, padx=12, pady=8, sticky="w")
+        box = ttk.Combobox(w, values=["Все"] + list(values), state="readonly", width=36)
+        box.grid(row=i, column=1, padx=12)
+        items = [None] + list(values.values())
+        current = app.filters.get(key)
+        box.current(items.index(current) if current in items else 0)
+        fields[key] = (box, items)
+    swatch = tk.Frame(w, width=22, height=22)
+    swatch.grid(row=3, column=2, padx=6)
+
+    def paint(event=None):
+        swatch.configure(bg=items[box.current()] or "white")
+
+    box.bind("<<ComboboxSelected>>", paint)
+    paint()
+    late = tk.BooleanVar(value=app.filters.get("late", False))
+    ttk.Checkbutton(w, text="Только выход за сроки родителя", variable=late).grid(
+        row=4, columnspan=2, pady=10
+    )
+
+    def apply(clear=False):
+        values = {
+            key: opts[b.current()]
+            for key, (b, opts) in fields.items()
+            if b.current() > 0
+        }
+        if late.get():
+            values["late"] = True
+        app.filters = {} if clear else values
+        if app.filters:
+            for task, _ in filtered(app.ordered, app.filters, app.colors, app.norms):
+                if task[3] is not None:
+                    app.opened.add(task[3])
+                    app.tt.item(str(task[3]), open=True)
+        w.destroy()
+        app.redraw()
+
+    ttk.Button(w, text="Сбросить", command=lambda: apply(True)).grid(
+        row=5, column=0, pady=12
+    )
+    ttk.Button(w, text="Применить", style="Gold.TButton", command=apply).grid(
+        row=5, column=1, pady=12
+    )
+
+
 class Grid:
     def __init__(self, parent, app, load=False):
         self.app = app
@@ -82,6 +283,9 @@ class Grid:
         self.reg = font.Font(family="Segoe UI", size=10)
         self.bold = font.Font(family="Segoe UI", size=10, weight="bold")
         self.small = font.Font(family="Segoe UI", size=9)
+        self.header_height = max(
+            92, 54 + self.small.metrics("linespace") + self.bold.metrics("linespace")
+        )
         self.rh = max(43, self.reg.metrics("linespace") * 2 + 8)
         self.left = 300 if not load else 230
         bar = ttk.Frame(self.frame, padding=(8, 7))
@@ -129,10 +333,16 @@ class Grid:
             else [(GROUP, "Проект"), (BLUE, "Задача"), (ORANGE, "Выход за сроки")]
         )
         for color, text in entries + [(RED, "Сегодня")]:
-            tk.Frame(legend, bg=color, width=19, height=3 if color == RED else 12).pack(
-                side="left", padx=(8, 5)
-            )
+            legend_mark(legend, color)
             ttk.Label(legend, text=text).pack(side="left", padx=(0, 12))
+        ttk.Checkbutton(
+            legend, text="Компактно", variable=app.compact, command=app.redraw
+        ).pack(side="right", padx=6)
+        if not load:
+            self.filter_button = ttk.Button(
+                legend, text="Фильтры", command=lambda: filter_dialog(app)
+            )
+            self.filter_button.pack(side="right", padx=8)
         box = ttk.Frame(self.frame)
         box.pack(fill="both", expand=True)
         box.columnconfigure(1, weight=1)
@@ -144,7 +354,7 @@ class Grid:
                 bg="white",
                 highlightthickness=0,
                 width=1 if c else self.left,
-                height=1 if r else 62,
+                height=1 if r else self.header_height,
             )
             w.grid(row=r, column=c, sticky="nsew")
             return w
@@ -162,12 +372,57 @@ class Grid:
         self.rows = []
         self.body.configure(xscrollcommand=self.scroll_x, yscrollcommand=self.scroll_y)
         for w in [self.labels, self.body]:
+            w.bind("<Motion>", self.hover)
+            w.bind("<Leave>", self.clear_hover)
             w.bind("<MouseWheel>", self.wheel)
             w.bind("<Button-4>", self.wheel)
             w.bind("<Button-5>", self.wheel)
             if not load:
                 w.bind("<Button-1>", self.select)
                 w.bind("<Double-1>", self.edit)
+
+    def clear_hover(self, event=None):
+        for canvas in (self.body, self.header, self.labels):
+            canvas.delete("hover")
+        self.hovered = None
+
+    def hover(self, event):
+        row = int(event.widget.canvasy(event.y) // self.rh)
+        col = (
+            int(self.body.canvasx(event.x) // self.col_width)
+            if event.widget == self.body
+            else None
+        )
+        if self.hovered == (row, col):
+            return
+        self.clear_hover()
+        self.hovered = (row, col)
+
+        def shade(canvas, *coords):
+            outline_only = self.load and canvas == self.body
+            mark = canvas.create_rectangle(
+                *coords,
+                fill="" if outline_only else "#e2f1ff",
+                outline="#3073b8" if outline_only else "",
+                width=2,
+                tags="hover",
+                state="disabled",
+            )
+            if canvas == self.header:
+                canvas.tag_raise(mark, canvas.find_all()[0])
+            elif not outline_only:
+                canvas.tag_lower(mark)
+
+        if row < self.count:
+            y = row * self.rh
+            shade(self.body, 0, y, self.total_width, y + self.rh)
+            shade(self.labels, 0, y, self.left, y + self.rh)
+        if col is not None:
+            x = col * self.col_width
+            shade(self.body, x, 0, x + self.col_width, self.total_height)
+            shade(self.header, x, 0, x + self.col_width, self.header_height)
+        if self.body.find_withtag("hint"):
+            self.body.tag_raise("hint")
 
     def edit(self, event):
         idx = int(event.widget.canvasy(event.y) // self.rh)
@@ -214,11 +469,13 @@ class Grid:
     def scroll_y(self, a, b):
         self.sy.set(a, b)
         self.labels.yview_moveto(a)
+        self.clear_hover()
         self.body.delete("hint")
 
     def scroll_x(self, a, b):
         self.sx.set(a, b)
         self.header.xview_moveto(a)
+        self.clear_hover()
         self.body.delete("hint")
         left = self.body.canvasx(0)
         right = left + self.body.winfo_width()
@@ -234,6 +491,14 @@ class Grid:
         self.captions = []
         for w in (c, h, l, self.corner):
             w.delete("all")
+        self.hovered = None
+        self.count = count
+        self.compact = self.app.compact.get()
+        self.rh = (
+            max(26, self.reg.metrics("linespace") + 6)
+            if self.compact
+            else max(43, self.reg.metrics("linespace") * 2 + 8)
+        )
         span = (last - first).days
         step = 1 if daily else 7
         width = max(
@@ -243,13 +508,16 @@ class Grid:
             width = max(1, c.winfo_width())
         self.unit = width / span
         height = max(count * self.rh, c.winfo_height())
+        self.total_width, self.total_height = width, height
+        self.col_width = step * self.unit
+        hh = self.header_height
         c.configure(scrollregion=(0, 0, width, height))
-        h.configure(scrollregion=(0, 0, width, 62))
+        h.configure(scrollregion=(0, 0, width, hh))
         l.configure(scrollregion=(0, 0, self.left, height))
         if reset:
             c.xview_moveto(0)
         for w, wide in ((self.corner, self.left), (h, width)):
-            w.create_rectangle(0, 0, wide, 62, fill="#eff3f8", outline=LINE)
+            w.create_rectangle(0, 0, wide, hh, fill="#eff3f8", outline=LINE)
         self.corner.create_text(
             13,
             30,
@@ -268,18 +536,26 @@ class Grid:
             x = offset * self.unit
             end = min(width, x + self.unit * step * stride)
             if daily and day.weekday() > 4:
-                c.create_rectangle(x, 0, end, height, fill="#f3f6fa", outline="")
+                c.create_rectangle(x, 0, end, height, fill="#e1e9f4", outline="")
             if day <= today < day + DAY * step:
-                h.create_rectangle(x, 30, end, 62, fill="#fff0b3", outline="")
-            h.create_line(x, 30, x, 62, fill=LINE)
+                h.create_rectangle(x, 30, end, hh, fill="#fff0b3", outline="")
+            h.create_line(x, 30, x, hh, fill=LINE)
             c.create_line(x, 0, x, height, fill=LINE)
             h.create_text(
                 (x + end) / 2,
-                40,
+                40 if daily else 46,
                 text=day.day if daily else day.isocalendar().week,
                 font=self.small,
                 fill=NAVY,
             )
+            if daily:
+                h.create_text(
+                    (x + end) / 2,
+                    40 + self.small.metrics("linespace"),
+                    text=("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")[day.weekday()],
+                    font=self.small,
+                    fill=RED if day.weekday() > 4 else NAVY,
+                )
         day = first
         while day < last:
             stop = min(last, shift(day, 1))
@@ -317,22 +593,51 @@ class Grid:
                 width=2,
                 tags="today",
             )
-            self.header.create_line(x, 53, x, 62, fill=RED, width=3)
-            if not self.load:
-                pos = max(
-                    23, min(x, float(self.header.cget("scrollregion").split()[2]) - 23)
-                )
-                self.header.create_rectangle(
-                    pos - 22, 48, pos + 22, 62, fill=RED, outline=""
-                )
-                self.header.create_text(
-                    pos,
-                    56,
-                    text=date.today().strftime("%d.%m"),
-                    fill="white",
-                    font=("Segoe UI", 8, "bold"),
-                )
-
+            half = max(25, self.bold.measure("00.00") / 2 + 6)
+            pos = max(half, min(x, self.total_width - half))
+            bottom = self.header_height - 2
+            top = bottom - self.bold.metrics("linespace") - 4
+            left, right = pos - half, pos + half
+            r = 5
+            self.header.create_polygon(
+                left + r,
+                top,
+                right - r,
+                top,
+                right,
+                top,
+                right,
+                top + r,
+                right,
+                bottom - r,
+                right,
+                bottom,
+                right - r,
+                bottom,
+                left + r,
+                bottom,
+                left,
+                bottom,
+                left,
+                bottom - r,
+                left,
+                top + r,
+                left,
+                top,
+                smooth=True,
+                fill=RED,
+                outline="",
+                tags="badge",
+            )
+            self.header.create_text(
+                pos,
+                (top + bottom) / 2,
+                text=date.today().strftime("%d.%m"),
+                fill="white",
+                font=self.bold,
+                anchor="center",
+                tags="date",
+            )
         self.scroll_x(*self.body.xview())
         self.scroll_y(*self.body.yview())
 
@@ -374,16 +679,30 @@ class Grid:
                     fill="#cf6400",
                     font=("Segoe UI", 14, "bold"),
                 )
-            label = fit(t[1], self.bold, self.left - x - 52)
+            width = self.left - x - 52
+            inline = self.compact and not group
+            if inline:
+                name = fit(names[t[2]], self.small, width * 0.44)
+                width -= self.small.measure(name) + 8
+            label = fit(t[1], self.bold, width)
             l.create_text(
                 x + 23,
-                y if group else y - 9,
+                y if group or inline else y - 9,
                 anchor="w",
                 text=label,
                 font=self.bold,
                 fill=NAVY,
             )
-            if not group:
+            if inline:
+                l.create_text(
+                    self.left - 9,
+                    y,
+                    anchor="e",
+                    text=name,
+                    font=self.small,
+                    fill="#50627a",
+                )
+            elif not group:
                 l.create_text(
                     x + 23,
                     y + 10,

@@ -247,14 +247,14 @@ class PlannerTests(unittest.TestCase):
         with closing(sqlite3.connect(legacy)) as old:
             self.db.backup(old)
             old.executescript(
-                "DROP TABLE task_norms; DROP TABLE task_templates; PRAGMA user_version=0;"
+                "DROP TABLE task_colors; DROP TABLE task_norms; DROP TABLE task_templates; PRAGMA user_version=0;"
             )
         for _ in range(2):
             with closing(p.connect(legacy)) as db:
                 self.assertEqual(p.snapshot(db), self.app.rows)
                 self.assertEqual(p.tpl.catalog(db), [])
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (1,))
-        (backup,) = legacy.parent.glob("legacy-pre-alpha3-*.sqlite3")
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
+        (backup,) = legacy.parent.glob("legacy-pre-alpha41-*.sqlite3")
         with closing(sqlite3.connect(backup)) as db:
             self.assertEqual(p.snapshot(db), self.app.rows)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (0,))
@@ -277,3 +277,42 @@ class PlannerTests(unittest.TestCase):
             a, b = p.tl.period(p.D(year, 12, 15), "Год")
             self.assertEqual((b - a).days, len(p.weeks_for(year)) * 7)
         self.assertEqual(p.tl.shift(p.D(2026, 12, 31), 1), p.D(2027, 1, 1))
+
+    def test_task_colors(self):
+        item = self.template()
+        self.assertEqual(item.color, p.tl.BLUE)
+        self.form(p.App.edit_template, item.id)(color="#a78bfa")
+        self.app.catalog = p.tpl.catalog(self.db)
+        item = self.app.catalog[0]
+        self.form(p.App.edit_task, 3)(template=item.label, color=item.color)
+        self.refresh()
+        self.form(p.App.edit_template, item.id)(color="#65b97a")
+        self.assertEqual(p.tpl.task_color(self.db, 3), "#a78bfa")
+        self.form(p.App.edit_task, 3)(color="#123456")
+        self.assertEqual(p.tpl.norm(self.db, 3).color, "#a78bfa")
+        self.assertEqual(p.tpl.task_color(self.db, 3), "#123456")
+        self.form(p.App.edit_task, 3)(color=p.tl.BLUE)
+        self.assertEqual(p.tpl.task_color(self.db, 3), p.tl.BLUE)
+
+    def test_color_conflict(self):
+        save = self.form(p.App.edit_task, 3)
+        with self.db:
+            p.tpl.set_color(self.db, 3, "#123456")
+        with self.assertRaises(p.Conflict):
+            save(color="#aabbcc")
+        self.assertEqual(p.tpl.task_color(self.db, 3), "#123456")
+
+    def test_color_checks(self):
+        self.assertEqual(p.tl.darker("#ffffff"), "#adadad")
+        with self.assertRaises(ValueError):
+            p.tl.valid_color("blue")
+        with self.assertRaises(ValueError):
+            self.form(p.App.edit_task, 3)(name="Ошибка", color="#bad")
+        self.assertEqual(p.snapshot(self.db), self.app.rows)
+
+    def test_filtered_hierarchy(self):
+        rows = p.ordered_tasks(self.app.rows[1])
+        self.assertEqual(
+            p.tl.filtered(rows, {"color": "#010203"}, {3: "#010203"}, {}), rows
+        )
+        self.assertFalse(p.tl.filtered(rows, {"late": True}, {}, {}))

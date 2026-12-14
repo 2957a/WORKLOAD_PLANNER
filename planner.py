@@ -219,12 +219,14 @@ class App(tk.Tk):
     def __init__(self, db):
         self.db = db
         super().__init__()
-        self.title("Workload Planner 1.1 Alpha 4")
+        self.title("Workload Planner 1.1 Alpha 4.1")
         self.geometry("1250x760")
         self.minsize(1000, 540)
         self.opened = set()
         self.pending = None
         self.anchor = D.today()
+        self.filters = {}
+        self.compact = tk.BooleanVar(value=False)
         self.scale = tk.StringVar(value="Квартал")
         self.configure(bg="white")
         style = ttk.Style(self)
@@ -311,11 +313,19 @@ class App(tk.Tk):
             bar,
             font=("Segoe UI", 13, "bold"),
             textvariable=self.year,
+            justify="center",
             values=list(range(2000, 2101)),
             width=6,
             state="readonly",
         )
         y.pack(side="right")
+        self.year_box = y
+        pop = self.tk.call("ttk::combobox::PopdownWindow", str(y))
+        try:
+            self.tk.call(str(pop) + ".f.l", "configure", "-justify", "center")
+        except tk.TclError:
+            # В старых сборках Tk список не поддерживает -justify.
+            pass
         y.bind("<<ComboboxSelected>>", self.choose_year)
         tk.Label(
             bar, text="ISO-год", font=("Segoe UI", 13), bg=tl.NAVY, fg="white"
@@ -374,13 +384,13 @@ class App(tk.Tk):
         self.status.pack(side="left")
         tk.Button(
             footer,
-            text="V1.1 Alpha 4   ⓘ",
+            text="V1.1 Alpha 4.1   ⓘ",
             bg="#eef2f8",
             fg=tl.NAVY,
             relief="flat",
             command=lambda: messagebox.showinfo(
                 "О программе",
-                f"Workload Planner V1.1 Alpha 4\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
+                f"Workload Planner V1.1 Alpha 4.1\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
             ),
         ).pack(side="right", padx=10)
         self.refresh()
@@ -391,7 +401,7 @@ class App(tk.Tk):
 
     def act(self, action):
         key = self.selected()
-        if key is not None:
+        if key is not None and any(t[0] == key for t, _ in self.chart.rows):
             action(key)
         else:
             messagebox.showinfo("Задачи", "Выберите строку на диаграмме.")
@@ -488,6 +498,18 @@ class App(tk.Tk):
             first, last = tl.period(self.anchor, mode)
         grid = self.chart
         self.hints = {}
+        grid.filter_button.configure(
+            text=f"Фильтры ({len(self.filters)})" if self.filters else "Фильтры",
+            style="Gold.TButton" if self.filters else "TButton",
+        )
+        if self.filters:
+            keep = {
+                t[0]
+                for t, _ in tl.filtered(
+                    self.ordered, self.filters, self.colors, self.norms
+                )
+            }
+            visible = [row for row in visible if row[0][0] in keep]
         grid.rows = visible
         unit = grid.axes(
             first,
@@ -496,15 +518,62 @@ class App(tk.Tk):
             mode == "Месяц" or (last - first).days <= 35,
             reset,
         )
+        if self.filters and not visible:
+            self.gantt.create_text(
+                16, 24, anchor="w", text="Нет задач по выбранным фильтрам", fill=tl.NAVY
+            )
         grid.draw_names(names)
+        selected = self.selected()
+        by_key = {t[0]: t for t in ts}
+        root = {}
+        for task, _ in self.ordered:
+            root[task[0]] = task[0] if task[3] is None else root[task[3]]
         for idx, (t, d) in enumerate(visible):
             y = (idx + 0.5) * grid.rh
             a, b = bounds[t[0]]
             parent = bounds.get(t[3])
             group = t[0] in self.parents
+            if selected == t[0]:
+                self.gantt.create_rectangle(
+                    0,
+                    y - grid.rh / 2 + 1,
+                    grid.total_width,
+                    y + grid.rh / 2,
+                    fill="#dcecff",
+                    outline="",
+                    stipple="gray50",
+                    state="disabled",
+                )
+            days, work = duration(a, b)
+            info = [t[1]]
+            if parent:
+                info.append("Проект: " + by_key[root[t[0]]][1])
+            info.extend(
+                [
+                    "Исполнитель: " + names[t[2]],
+                    f"{display(a)} — {display(b)}",
+                    f"{days} кал. дн. • {work} раб. дн.",
+                ]
+            )
+            if not group:
+                total = t[6] * work / 5
+                info.append(f"{t[6]:g} ч/нед. • План: {total:g} ч")
+                norm = self.norms.get(t[0])
+                if norm:
+                    info.append(
+                        f"Норматив: {norm.total:g} ч • Отклонение: {total-norm.total:+g} ч"
+                    )
+            if parent:
+                diff = deviation(a, b, *parent)
+                if diff:
+                    info.append(diff)
             for start, end, outside in segments(a, b, parent, first, last):
                 x1, x2 = start * unit, end * unit
-                color = tl.ORANGE if outside else tl.GROUP if group else tl.BLUE
+                color = (
+                    tl.ORANGE
+                    if outside
+                    else tl.GROUP if group else self.colors.get(t[0], tl.BLUE)
+                )
                 h = grid.rh * (0.32 if group else 0.25)
                 item = self.gantt.create_rectangle(
                     x1,
@@ -512,9 +581,12 @@ class App(tk.Tk):
                     max(x2, x1 + 1),
                     y + h,
                     fill=color,
-                    outline="",
+                    outline=tl.SELECT if selected == t[0] else tl.darker(color),
+                    width=2 if selected == t[0] else 1,
                     tags=("bar", "outside" if outside else "plan"),
                 )
+                if outside:
+                    tl.hatch(self.gantt, x1, y - h, max(x2, x1 + 1), y + h)
                 if group and not outside:
                     label = self.gantt.create_text(
                         x1,
@@ -526,10 +598,7 @@ class App(tk.Tk):
                         tags="caption",
                     )
                     grid.captions.append((label, x1, x2, y, t[1]))
-                hint = f"{t[1]}\n{display(a)} — {display(b)} • {(b-a).days+1} дн."
-                if outside:
-                    hint += "\n" + deviation(a, b, *parent)
-                self.hints[item] = hint
+                self.hints[item] = "\n".join(info)
         grid.complete()
         monday = first - dt.timedelta(days=first.weekday())
         weeks = [
@@ -634,6 +703,11 @@ class App(tk.Tk):
             ttk.Label(w, text=label).grid(row=i, column=0, sticky="w", padx=12, pady=6)
             v = tk.StringVar(value=str(value))
             vs[key] = v
+            if key == "color":
+                tl.palette(w, v).grid(
+                    row=i, column=1, columnspan=2, sticky="w", padx=12, pady=6
+                )
+                continue
             widget = (
                 ttk.Combobox(
                     w, textvariable=v, values=options, state="readonly", width=43
@@ -728,6 +802,7 @@ class App(tk.Tk):
             def from_template(event):
                 item = choices[vs["template"].get()]
                 if item:
+                    vs["color"].set(item.color)
                     vs["name"].set(item.name)
                     vs["hours"].set(str(item.hours).replace(".", ","))
                     vs["unit"].set(item.unit)
@@ -822,18 +897,19 @@ class App(tk.Tk):
                 v["unit"],
                 hours,
                 v["note"].strip(),
+                tl.valid_color(v["color"]),
             )
             with write(self.db, self.rows):
                 if tpl.catalog(self.db) != expected:
                     raise Conflict("Справочник изменился. Повторите операцию.")
                 if i:
                     self.db.execute(
-                        "UPDATE task_templates SET name=?,category=?,amount=?,unit=?,hours=?,note=? WHERE id=?",
+                        "UPDATE task_templates SET name=?,category=?,amount=?,unit=?,hours=?,note=?,color=? WHERE id=?",
                         (*values, i),
                     )
                 else:
                     self.db.execute(
-                        "INSERT INTO task_templates(name,category,amount,unit,hours,note) VALUES(?,?,?,?,?,?)",
+                        "INSERT INTO task_templates(name,category,amount,unit,hours,note,color) VALUES(?,?,?,?,?,?,?)",
                         values,
                     )
 
@@ -846,6 +922,7 @@ class App(tk.Tk):
                 ("unit", "Единица срока", old.unit, [tpl.DAYS, tpl.WEEKS]),
                 ("hours", "Часов за полную неделю", old.hours, None),
                 ("note", "Примечание", old.note, None),
+                ("color", "Цвет задачи", old.color, None),
             ],
             save,
         )
@@ -983,6 +1060,7 @@ class App(tk.Tk):
         try:
             catalog = tpl.catalog(self.db)
             saved = tpl.norm(self.db, i)
+            original_color = tpl.task_color(self.db, i)
         except sqlite3.Error:
             messagebox.showerror("Справочник", "Не удалось загрузить нормативы.")
             return
@@ -1074,8 +1152,10 @@ class App(tk.Tk):
                     return False
             values = (n, e, p, str(a), str(b), h)
             with write(self.db, expected):
-                if tpl.norm(self.db, i) != saved or (
-                    item and item != saved and item not in tpl.catalog(self.db)
+                if (
+                    tpl.task_color(self.db, i) != original_color
+                    or tpl.norm(self.db, i) != saved
+                    or (item and item != saved and item not in tpl.catalog(self.db))
                 ):
                     raise Conflict("Норматив изменился. Откройте задачу повторно.")
                 key = i
@@ -1092,6 +1172,7 @@ class App(tk.Tk):
                         "INSERT INTO tasks(name,employee,parent,start,finish,hours) VALUES (?,?,?,?,?,?)",
                         values,
                     ).lastrowid
+                tpl.set_color(self.db, key, tl.valid_color(v["color"]))
                 if item != saved:
                     tpl.assign(self.db, key, item)
 
@@ -1117,6 +1198,7 @@ class App(tk.Tk):
                 ("unit", "Единица срока", tpl.DAYS, [tpl.DAYS, tpl.WEEKS]),
                 ("finish", "Окончание (ДД.ММ.ГГГГ)", display(date(old[5])), None),
                 ("hours", "Часов за полную неделю", old[6], None),
+                ("color", "Цвет задачи", original_color, None),
             ],
             save,
             choices=choices,
@@ -1152,9 +1234,7 @@ class App(tk.Tk):
         c = self.gantt
         c.delete("hint")
         x = c.canvasx(max(0, min(event.x, c.winfo_width() - 350)))
-        y = c.canvasy(
-            event.y + 18 if event.y + 115 < c.winfo_height() else max(0, event.y - 110)
-        )
+        y = c.canvasy(event.y + 16)
         label = c.create_text(
             x + 6,
             y + 5,
@@ -1177,6 +1257,8 @@ class App(tk.Tk):
             state="disabled",
         )
         c.tag_lower(bg, label)
+        if bottom + 5 > c.canvasy(c.winfo_height()):
+            c.move("hint", 0, max(c.canvasy(0) - y, c.canvasy(event.y) - bottom - 18))
 
     def refresh(self):
         try:
@@ -1184,6 +1266,16 @@ class App(tk.Tk):
                 self.db.execute("BEGIN")
                 es, ts = snapshot(self.db)
                 self.catalog = tpl.catalog(self.db)
+                self.colors = {
+                    k: tl.valid_color(color)
+                    for k, color in self.db.execute(
+                        "SELECT task,color FROM task_colors"
+                    )
+                }
+                self.norms = {
+                    row[0]: tpl.Template(*row[1:])
+                    for row in self.db.execute("SELECT * FROM task_norms")
+                }
             ordered = ordered_tasks(ts)
             names = {e[0]: e[1] for e in es}
             for t in ts:
