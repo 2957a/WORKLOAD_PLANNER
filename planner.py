@@ -1946,19 +1946,22 @@ def main():
     parser.add_argument("--shutdown", action="store_true")
     parser.add_argument("--updated", action="store_true")
     parser.add_argument("--native", action="store_true", help="запустить основной Tkinter-интерфейс")
-    parser.add_argument("--mockup", action="store_true", help="открыть визуальный HTML-мокап")
+    parser.add_argument("--mockup", action="store_true", help="запустить HTML-интерфейс")
     args = parser.parse_args()
     if args.shutdown:
         settings.shutdown(ROOT)
         return
-    if args.mockup:
+    if not args.native:
         try:
             from web_frontend import start
-            start()
+            with settings.running(ROOT, bool(args.updated)):
+                db_path = ROOT / "planner.sqlite3"
+                ready = ROOT / ("ready-" + os.environ["WP_READY"]) if os.environ.get("WP_READY") else None
+                start(db_path, ready, VERSION)
             return
         except (ImportError, OSError):
-            # Portable builds without WebView2 retain the working native mode.
-            pass
+            if not args.mockup:
+                raise
     try:
         import re
 
