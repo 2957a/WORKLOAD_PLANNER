@@ -123,7 +123,7 @@ def select_rows(items, query, category, color, sort, reverse):
         for t in items
         if (not category or t.category == category)
         and (not color or t.color == color)
-        and query in " ".join(f"{t.category} {t.name} {t.note}".split()).casefold()
+        and query in " ".join(f"{t.id} {t.category} {t.name} {t.note}".split()).casefold()
     ]
     if sort:
 
@@ -222,6 +222,7 @@ class Catalog:
                 image=self.images[color],
                 tags=("stripe",) if i % 2 else (),
                 values=(
+                    t.id,
                     " ".join(t.name.split()),
                     t.category,
                     f"{t.count} {'нед.' if t.unit==tpl.WEEKS else 'дн.'}",
@@ -244,7 +245,7 @@ class Catalog:
         self.hide()
         tree = self.tree
         row, col = tree.identify_row(event.y), tree.identify_column(event.x)
-        if not row or col not in ("#1", "#6"):
+        if not row or col not in ("#2", "#7"):
             return
         text = tree.set(row, col)
         if not text or self.face.measure(text) + 15 <= tree.column(col, "width"):

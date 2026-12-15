@@ -5,6 +5,7 @@ from version import VERSION
 import timeline as tl
 import re
 import templates as tpl
+import task_picker
 from date_picker import display, parse, popup
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -398,8 +399,9 @@ class App(tk.Tk):
         self.search = tk.StringVar()
         self.template_table = self.make_table(
             "Справочник задач",
-            ("name", "category", "duration", "hours", "total", "note"),
+            ("id", "name", "category", "duration", "hours", "total", "note"),
             (
+                "№",
                 "Типовая задача",
                 "Категория",
                 "Срок",
@@ -923,6 +925,7 @@ class App(tk.Tk):
         for c, l in zip(cols, labels):
             tree.heading(c, text=l, anchor="center")
             width = {
+                "id": 58,
                 "name": 410 if catalog else 240,
                 "category": 146,
                 "duration": 100,
@@ -947,7 +950,16 @@ class App(tk.Tk):
         tree.pack(fill="both", expand=True, pady=8)
         return tree
 
-    def dialog(self, title, fields, save, suggest=None, choices=None, projects=None):
+    def dialog(
+        self,
+        title,
+        fields,
+        save,
+        suggest=None,
+        choices=None,
+        projects=None,
+        project_steps=None,
+    ):
         w = tk.Toplevel(self)
         w.title(title)
         if choices:
@@ -961,6 +973,15 @@ class App(tk.Tk):
             ttk.Label(w, text=label).grid(row=i, column=0, sticky="w", padx=12, pady=6)
             v = tk.StringVar(value=str(value))
             vs[key] = v
+            if key == "template":
+                project = project_steps is not None
+                caption = tk.StringVar(w, value="Без шаблона") if project else v
+                ttk.Label(w, textvariable=caption, wraplength=365, justify="left").grid(
+                    row=i, column=1, sticky="w", padx=12, pady=6
+                )
+                choose = ttk.Button(w, text="Выбрать шаблон" if project else "Выбрать…")
+                choose.grid(row=i, column=2, padx=(0, 12))
+                continue
             if key == "color":
                 tl.palette(w, v).grid(
                     row=i, column=1, columnspan=2, sticky="w", padx=12, pady=6
@@ -978,6 +999,7 @@ class App(tk.Tk):
 
             if key in ("start", "finish"):
                 button = ttk.Button(w, text="Календарь")
+                widgets[key + "_calendar"] = button
                 button.configure(command=lambda b=button, var=v: popup(w, b, var))
                 button.grid(row=i, column=2, padx=(0, 12))
             if key == "parent" and suggest:
@@ -1071,6 +1093,8 @@ class App(tk.Tk):
                             raise ValueError()
                         text = f"План: {days} кал. дн.    {work} раб. дн.    {hours:g} ч/нед.    Всего: {work*hours/5:.2f} ч"
                         item = choices[vs["template"].get()]
+                        if project_steps:
+                            text = f"Этапов: {len(project_steps)}    {work} раб. дн.    Всего: {sum(t.total for t in project_steps):g} ч"
                         if item:
                             text += f"\nНорматив: {item.days} раб. дн.    {item.hours:g} ч/нед.    Всего: {item.total:.2f} ч"
                             text += f"\nОтклонение: {work-item.days:+} раб. дн. ({100*(work-item.days)/item.days:+.1f}%)    {hours-item.hours:+g} ч/нед.    {work*hours/5-item.total:+.2f} ч"
@@ -1101,7 +1125,8 @@ class App(tk.Tk):
                 finally:
                     calculating = False
 
-            def from_template(event):
+            def from_template(label):
+                vs["template"].set(label)
                 item = choices[vs["template"].get()]
                 if item:
                     vs["color"].set(item.color)
@@ -1110,7 +1135,70 @@ class App(tk.Tk):
                     vs["unit"].set(item.unit)
                     vs["count"].set(str(item.count))
 
-            widgets["template"].bind("<<ComboboxSelected>>", from_template)
+            if project_steps is None:
+                choose.configure(
+                    command=lambda: task_picker.pick(
+                        w, choices, vs["template"].get(), from_template
+                    )
+                )
+            else:
+                manual = {}
+
+                def recalculate(*args):
+                    if project_steps:
+                        try:
+                            end = tpl.schedule(parse(vs["start"].get()), project_steps)[
+                                -1
+                            ][2]
+                            vs["finish"].set(display(end))
+                        except ValueError:
+                            vs["finish"].set("")
+
+                def set_steps(items):
+                    if items and not project_steps:
+                        manual.update(
+                            {k: vs[k].get() for k in ("finish", "hours", "count")}
+                        )
+                    project_steps[:] = items
+                    caption.set(
+                        f"Базовый проект · этапов {len(items)}"
+                        if items
+                        else "Без шаблона"
+                    )
+                    for k in ("count", "unit", "hours", "finish", "finish_calendar"):
+                        widgets[k].state(["disabled" if items else "!disabled"])
+                    if items:
+                        vs["count"].set("")
+                        vs["hours"].set("0")
+                        recalculate()
+                    else:
+                        for k, value in manual.items():
+                            vs[k].set(value)
+                        manual.clear()
+
+                def choose_project():
+                    items = {k: t for k, t in choices.items() if t}
+                    if not items:
+                        messagebox.showinfo(
+                            "Шаблон проекта", "Добавьте задачи в справочник.", parent=w
+                        )
+                        return
+                    try:
+                        start = parse(vs["start"].get())
+                    except ValueError as exc:
+                        messagebox.showerror("Начало проекта", str(exc), parent=w)
+                        return
+                    task_picker.pick(
+                        w,
+                        items,
+                        project_steps or list(items.values()),
+                        set_steps,
+                        start=start,
+                    )
+
+                choose.configure(command=choose_project)
+                vs["start"].trace_add("write", recalculate)
+
             for key in ("count", "unit", "start"):
                 vs[key].trace_add("write", apply_duration)
 
@@ -1240,9 +1328,13 @@ class App(tk.Tk):
         cal = ttk.Button(bar, text="Календарь", command=lambda: popup(w, cal, start))
         cal.pack(side="left")
         items = {t.label: t for t in self.catalog}
-        choice = ttk.Combobox(bar, state="readonly", values=list(items), width=36)
-        choice.current(0)
-        choice.pack(side="left", padx=6)
+        choice = tk.StringVar(w, value=next(iter(items)))
+        ttk.Label(bar, textvariable=choice, wraplength=280).pack(side="left", padx=6)
+        ttk.Button(
+            bar,
+            text="Выбрать…",
+            command=lambda: task_picker.pick(w, items, choice.get(), choice.set),
+        ).pack(side="left")
         steps = []
         tree = ttk.Treeview(
             w, columns=("name", "start", "end", "hours"), show="headings", height=10
@@ -1403,6 +1495,7 @@ class App(tk.Tk):
         except sqlite3.Error:
             messagebox.showerror("Справочник", "Не удалось загрузить нормативы.")
             return
+        steps = []
         choices = {tpl.MANUAL: None}
         if saved:
             choices[tpl.SAVED + " — " + saved.name] = saved
@@ -1477,6 +1570,9 @@ class App(tk.Tk):
                 raise ValueError(
                     "Укажите название, окончание не раньше начала и часы от 0 до 1000."
                 )
+            plan = tpl.schedule(a, steps)
+            if plan and b != plan[-1][2]:
+                raise ValueError("Проверьте даты проекта.")
             item = choices[v["template"]]
             if (
                 v["count"].strip()
@@ -1532,6 +1628,8 @@ class App(tk.Tk):
                     or (item and item != saved and item not in tpl.catalog(self.db))
                 ):
                     raise Conflict("Норматив изменился. Откройте задачу повторно.")
+                if steps and catalog != tpl.catalog(self.db):
+                    raise Conflict("Справочник изменился. Откройте проект заново.")
                 key = i
                 if i:
                     self.db.executemany(
@@ -1549,6 +1647,15 @@ class App(tk.Tk):
                 tpl.set_color(self.db, key, tl.valid_color(v["color"]))
                 if item != saved or duplicate is not None:
                     tpl.assign(self.db, key, item)
+                for step, start, end in plan:
+                    child = self.db.execute(
+                        "INSERT INTO tasks(name,employee,parent,start,finish,hours) VALUES (?,?,?,?,?,?)",
+                        (step.name, e, key, str(start), str(end), step.hours),
+                    ).lastrowid
+                    tpl.assign(self.db, child, step)
+                    tpl.set_color(self.db, child, step.color)
+            if steps:
+                self.opened.add(key)
             if p is not None and (i is None or old[3] != p):
                 parents = {t[0]: t[3] for t in ts}
                 while p is not None:
@@ -1558,7 +1665,12 @@ class App(tk.Tk):
         self.dialog(
             "Новый проект" if project_only else "Задача",
             [
-                ("template", "Типовая задача", initial, list(choices)),
+                (
+                    "template",
+                    "Шаблон проекта" if project_only else "Типовая задача",
+                    initial,
+                    list(choices),
+                ),
                 ("name", "Название", old[1], None),
                 (
                     "employee",
@@ -1576,6 +1688,7 @@ class App(tk.Tk):
             ],
             save,
             choices=choices,
+            project_steps=steps if project_only else None,
             projects=None if project_only else projects,
             suggest=None if i or project_only or duplicate is not None else suggest,
         )

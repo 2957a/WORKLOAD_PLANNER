@@ -153,10 +153,29 @@ def main():
                 for w in form.winfo_children()
                 if isinstance(w, planner.ttk.Entry)
             }
-            for row in [0, 3]:
-                fields[row].current(1)
-                fields[row].event_generate("<<ComboboxSelected>>")
+
+            def descendants(root):
+                for child in root.winfo_children():
+                    yield child
+                    yield from descendants(child)
+
+            def press(root, text):
+                next(
+                    w
+                    for w in descendants(root)
+                    if isinstance(w, (planner.tk.Button, planner.ttk.Button))
+                    and w["text"].strip() == text
+                ).invoke()
                 app.update()
+                assert not errors, errors
+
+            assert app.template_table.set("1", "id") == "1"
+            press(form, "Выбрать…")
+            press(form, "1")
+            press(form, "Выбрать")
+            fields[3].current(1)
+            fields[3].event_generate("<<ComboboxSelected>>")
+            app.update()
             assert fields[1].get() == "Разработка"
             assert fields[5].get() == "05.01.2026"
             assert fields[8].get() == "09.01.2026"
@@ -339,6 +358,38 @@ def main():
             button.invoke()
             app.update()
             assert app.selected() == int(key) and app.tabs.index("current") == 3
+            with db:
+                for key, name in [(10, "Анализ"), (2, "Проверка")]:
+                    db.execute(
+                        "INSERT INTO task_templates VALUES(?,?,?,?,?,?,?,?)",
+                        app.catalog[0]._replace(id=key, name=name),
+                    )
+            app.refresh()
+            assert [t.id for t in app.catalog] == [1, 2, 10]
+            before = planner.snapshot(db)
+            app.edit_task(None, project_only=True)
+            app.update()
+            form = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
+            )
+            form.grid_slaves(row=1, column=1)[0].insert(0, "Новый размер")
+            press(form, "Выбрать шаблон")
+            press(form, "✓ 2")
+            press(form, "Применить")
+            assert planner.snapshot(db) == before
+            assert form.grid_slaves(row=6, column=1)[0].instate(["disabled"])
+            press(form, "Сохранить")
+            root, child, last = db.execute(
+                "SELECT id,name,parent,finish FROM tasks ORDER BY id DESC LIMIT 3"
+            ).fetchall()[::-1]
+            assert (
+                root[1] == "Новый размер"
+                and child[2] == root[0]
+                and last[2] == root[0]
+                and child[3] < last[3] == root[3]
+                and planner.tpl.norm(db, last[0]) == app.catalog[2]
+            )
+            assert planner.tpl.norm(db, child[0]) == app.catalog[0]
             app.template_table.column("name", width=515)
             app.layout.resize(app.chart, 380)
             app.tabs.select(1)

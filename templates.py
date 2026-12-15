@@ -137,7 +137,7 @@ def migrate(db, path, schema):
 def catalog(db):
     return [
         Template(*row)
-        for row in db.execute("SELECT * FROM task_templates ORDER BY category,name,id")
+        for row in db.execute("SELECT * FROM task_templates ORDER BY id")
     ]
 
 
