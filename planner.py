@@ -8,7 +8,7 @@ import templates as tpl
 import task_picker
 from date_picker import display, parse, popup
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from contextlib import contextmanager, closing
 from collections import defaultdict
 import sqlite3, os, datetime as dt
@@ -433,6 +433,7 @@ class App(tk.Tk):
         self.tt.bind("<Button-3>", self.task_menu)
         self.chart = tl.Grid(self.tabs, self)
         self.capacity = tl.Grid(self.tabs, self, True)
+        self.load_mode = "Обычный"
         self.gantt = self.chart.body
         self.load = self.capacity.body
         self.gantt.tag_bind("bar", "<Enter>", self.bar_hint)
@@ -498,6 +499,89 @@ class App(tk.Tk):
         )
         records = week_details(es, ts, week, key)
         ui.week_dialog(self, name, cap, week, records)
+
+    def set_load_mode(self, mode):
+        self.load_mode = mode
+        self.redraw(True)
+
+    def personal_heatmap(self):
+        es, ts = self.rows
+        win = tk.Toplevel(self)
+        win.title("Личная загрузка сотрудников")
+        win.geometry("980x430")
+        win.configure(bg="white")
+        top = ttk.Frame(win, padding=10); top.pack(fill="x")
+        ttk.Label(top, text="Сотрудник:").pack(side="left")
+        selected = tk.StringVar(value=es[0][1] if es else "")
+        names = {e[1]: e for e in es}
+        combo = ttk.Combobox(top, textvariable=selected, values=list(names), state="readonly", width=28)
+        combo.pack(side="left", padx=8)
+        canvas = tk.Canvas(win, bg="white", highlightthickness=0)
+        canvas.pack(fill="both", expand=True, padx=12, pady=8)
+        def draw(*_):
+            canvas.delete("all")
+            emp = names.get(selected.get())
+            if not emp: return
+            start = self.anchor.replace(month=1, day=1)
+            start -= dt.timedelta(days=start.weekday())
+            vals = dict((d, h) for d, h in self._daily_hours(emp[0], ts, start, 371))
+            for day in range(371):
+                d = start + dt.timedelta(days=day); week, row = day // 7, day % 7
+                x, y = 42 + week * 17, 40 + row * 17
+                h = vals.get(d, 0); ratio = min(1, h / max(1, emp[2] / 5))
+                color = "#eef3f8" if not h else ("#cfe8df" if ratio < .8 else "#f6d79c" if ratio <= 1 else "#efb1b1")
+                canvas.create_rectangle(x, y, x + 13, y + 13, fill=color, outline="white")
+            canvas.create_text(42, 18, anchor="w", text=f"{selected.get()} · {start:%Y}", fill=tl.NAVY, font=("Segoe UI", 11, "bold"))
+        combo.bind("<<ComboboxSelected>>", draw); draw()
+
+    def _daily_hours(self, employee, tasks, start, days):
+        result = []
+        for i in range(days):
+            d = start + dt.timedelta(days=i); total = 0
+            if d.weekday() < 5:
+                for t in tasks:
+                    if t[2] == employee and date(t[4]) <= d <= date(t[5]):
+                        span = max(1, (date(t[5]) - date(t[4])).days + 1)
+                        total += float(t[6]) / span
+            result.append((d, total))
+        return result
+
+    def load_report(self):
+        es, ts = self.rows
+        win = tk.Toplevel(self); win.title("Отчёт по загрузке"); win.geometry("430x420")
+        frm = ttk.Frame(win, padding=14); frm.pack(fill="both", expand=True)
+        ttk.Label(frm, text="Параметры отчёта", font=("Segoe UI", 12, "bold")).pack(anchor="w", pady=(0, 10))
+        ttk.Label(frm, text="Сотрудники (Ctrl/Shift для выбора):").pack(anchor="w")
+        lb = tk.Listbox(frm, selectmode="extended", height=7, exportselection=False)
+        for e in es: lb.insert("end", e[1])
+        lb.selection_set(0, "end"); lb.pack(fill="x", pady=5)
+        detail = tk.StringVar(value="Итоги")
+        ttk.Label(frm, text="Детализация:").pack(anchor="w")
+        ttk.Combobox(frm, textvariable=detail, values=("Итоги", "По дням", "По неделям", "По месяцам"), state="readonly").pack(fill="x", pady=5)
+        ttk.Checkbutton(frm, text="Только перегрузка (>100%)", variable=tk.BooleanVar(value=False)).pack(anchor="w", pady=5)
+        def export(kind):
+            chosen = [es[i] for i in lb.curselection()]
+            if not chosen: return
+            path = filedialog.asksaveasfilename(parent=win, defaultextension=".pdf" if kind == "pdf" else ".xls", filetypes=(("PDF", "*.pdf"),) if kind == "pdf" else (("Excel", "*.xls"),))
+            if not path: return
+            rows = [(e[1], e[2], sum(float(t[6]) for t in ts if t[2] == e[0] and t[3] is not None)) for e in chosen]
+            if kind == "xls":
+                html = '<html><meta charset="utf-8"><table border="1"><tr><th>Сотрудник</th><th>Норма, ч/нед</th><th>План, ч</th><th>Средняя загрузка</th></tr>'
+                for n, cap, hours in rows: html += f'<tr><td>{n}</td><td>{cap:.1f}</td><td>{hours:.1f}</td><td>{hours / max(1, cap) * 100:.0f}%</td></tr>'
+                Path(path).write_text(html + "</table></html>", encoding="utf-8")
+            else:
+                try:
+                    from reportlab.lib.pagesizes import A4
+                    from reportlab.pdfgen import canvas
+                    pdf = canvas.Canvas(path, pagesize=A4); y = 800
+                    pdf.setFont("Helvetica-Bold", 15); pdf.drawString(40, y, "Workload Planner - Workload report"); y -= 28
+                    pdf.setFont("Helvetica", 10)
+                    for n, cap, hours in rows: pdf.drawString(40, y, f"{n}: plan {hours:.1f} h, capacity {cap:.1f} h/week, load {hours / max(1, cap) * 100:.0f}%"); y -= 18
+                    pdf.save()
+                except ImportError:
+                    messagebox.showerror("PDF", "Для PDF нужен пакет reportlab.", parent=win)
+        ttk.Button(frm, text="Скачать PDF", command=lambda: export("pdf")).pack(side="left", pady=12)
+        ttk.Button(frm, text="Скачать Excel", command=lambda: export("xls")).pack(side="left", padx=8, pady=12)
 
     def selected(self):
         selection = self.tt.selection()
@@ -825,6 +909,28 @@ class App(tk.Tk):
             )
             * 7
         )
+        if self.load_mode == "Графики":
+            self.load.delete("all")
+            width = max(panel.total_width, len(weeks) * col)
+            height = max(panel.total_height, 360)
+            self.load.configure(scrollregion=(0, 0, width, height))
+            max_pct = 1.5
+            for level in (0, .5, 1, 1.5):
+                yline = 300 - level / max_pct * 230
+                self.load.create_line(0, yline, width, yline, fill="#dfe7f1", dash=(3, 5))
+                self.load.create_text(8, yline - 8, anchor="w", text=f"{level*100:.0f}%", fill=tl.NAVY)
+            colors = ("#2865d4", "#f28718", "#159b85", "#8b5cf6", "#d93638")
+            for r, (name, cap, values) in enumerate(planned_hours(es, ts, weeks)):
+                points = []
+                for j, hours in enumerate(values):
+                    x = j * col + col / 2
+                    y = 300 - min(max_pct, (hours / max(1, cap))) / max_pct * 230
+                    points.extend((x, y))
+                if len(points) >= 4:
+                    self.load.create_line(*points, fill=colors[r % len(colors)], width=3, smooth=True, tags="load-line")
+                self.load.create_text(8, 330 + r * 18, anchor="w", text=name, fill=colors[r % len(colors)], font=panel.bold)
+            panel.complete()
+            return
         for r, (name, cap, values) in enumerate(planned_hours(es, ts, weeks)):
             y = r * panel.rh
             panel.labels.create_text(
@@ -836,7 +942,14 @@ class App(tk.Tk):
                 fill=tl.NAVY,
             )
             for j, hours in enumerate(values):
-                color, label = load_cell(hours / cap * 100 if cap else 0)
+                pct = hours / cap * 100 if cap else 0
+                color, label = load_cell(pct)
+                if self.load_mode == "Heatmap":
+                    if pct <= 0: color = "#eef3f8"
+                    elif pct < 60: color = "#d7efe5"
+                    elif pct < 90: color = "#a9d8c6"
+                    elif pct <= 110: color = "#f4d28d"
+                    else: color = "#e9a6a6"
                 offset = 0 if panel.compact else panel.rh / 5
                 x = j * col
                 self.load.create_rectangle(

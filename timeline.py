@@ -336,6 +336,15 @@ class Grid:
             button("⊟ Свернуть", lambda: app.expand(False), 11)
             button("⊞ Развернуть", lambda: app.expand(True), 13)
         else:
+            self.mode = tk.StringVar(value="Обычный")
+            for mode in ("Обычный", "Heatmap", "Графики"):
+                ttk.Radiobutton(
+                    bar, text=mode, value=mode, variable=self.mode,
+                    command=lambda: app.set_load_mode(self.mode.get()),
+                    style="Mode.TRadiobutton",
+                ).pack(side="left", padx=2)
+            ttk.Button(bar, text="Личная загрузка", command=app.personal_heatmap).pack(side="left", padx=6)
+            ttk.Button(bar, text="Отчёт", command=app.load_report).pack(side="left", padx=2)
             button(
                 "ⓘ Как считается загрузка?",
                 lambda: messagebox.showinfo(
