@@ -1945,10 +1945,19 @@ def main():
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--shutdown", action="store_true")
     parser.add_argument("--updated", action="store_true")
+    parser.add_argument("--native", action="store_true", help="запустить резервный Tkinter-интерфейс")
     args = parser.parse_args()
     if args.shutdown:
         settings.shutdown(ROOT)
         return
+    if not args.native:
+        try:
+            from web_frontend import start
+            start()
+            return
+        except (ImportError, OSError):
+            # Portable builds without WebView2 retain the working native mode.
+            pass
     try:
         import re
 

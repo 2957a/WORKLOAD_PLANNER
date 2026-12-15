@@ -17,7 +17,7 @@ jobs:
       - name: Validate version
         if: github.ref_type == 'tag'
         run: python -c "import os,version,updater; updater.order(version.VERSION); assert os.environ['GITHUB_REF_NAME']=='v'+version.VERSION"
-      - run: python -m pip install pyinstaller==6.16.0 reportlab==4.4.4
+      - run: python -m pip install pyinstaller==6.16.0 reportlab==4.4.4 pywebview==5.4
       - run: python -m unittest -v
       - run: python smoke_gui.py
         timeout-minutes: 3
