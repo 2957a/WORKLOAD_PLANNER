@@ -165,7 +165,10 @@ class Launcher(tk.Tk):
     def preference(self, var):
         try:
             if var == self.portable:
-                with settings.lock(settings.data() / "running.lock"):
+                # Переключение режима должно быть доступно даже если portable
+                # каталог находится в Program Files или другой защищённой папке.
+                # Блокируем пользовательский каталог, а не текущую Data-папку.
+                with settings.lock(settings.LOCAL / "running.lock"):
                     if not messagebox.askyesno(
                         "Смена базы",
                         "Открывать другую базу при следующем запуске? Существующая база останется на месте. Данные не копируются.",
