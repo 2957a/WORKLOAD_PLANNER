@@ -28,7 +28,7 @@ dialog.report{width:620px;padding:24px 28px}.report h3{font-size:14px;margin:20p
 <header><svg xmlns="http://www.w3.org/2000/svg" width="370" height="236" viewBox="90 4 370 236">
 <path fill="#ffc328" d="M95 236V196L127 163 123 126 134 97 122 99 141 68 219 19 299 21 267 39 266 73 277 44 350 8 414 46 441 34 445 46 435 64 441 78 439 98 456 125 442 137 418 128 407 132 351 118 338 78 337 140 311 159 300 194 302 226H312V236H267L254 169 274 102 246 155 219 158 212 130 207 158 183 186 129 219V226H140V236Z M374 69L383 53 394 48 404 59 399 42 391 39 379 44Z M175 206L195 195 214 175 222 218H232V229H187Z M348 137L405 149 413 182 433 218H443V229H398L360 172Z" fill-rule="evenodd"/>
 </svg><strong>WORKLOAD PLANNER</strong><em></em>ISO-год <select id=year></select><button class=plain onclick="draw()">↻　Обновить</button></header>
-<nav></nav><main></main><footer>Загрузка данных…<em></em><button onclick="location.reload()">Сбросить вид</button><button onclick="info('Проверить обновления')">Проверить обновления</button></footer><dialog id=modal></dialog>
+<nav></nav><main></main><footer>Загрузка данных…<em></em><button onclick="location.reload()">Сбросить вид</button><button onclick="checkUpdates(this)">Проверить обновления</button></footer><dialog id=modal></dialog>
 <link rel="stylesheet" href="personal/personal.css">
 <script src="personal/personal.js"></script>
 <script defer src="vendor/jspdf.umd.min.js"></script>
@@ -45,12 +45,13 @@ let page=3,sel=3,card=false,compare=false,compact=false,closed=[],filter=-1,scal
 const date=m=>new Date(Date.UTC(2026,m,1)), label=m=>date(m).toLocaleString('ru',{month:'long',year:'numeric',timeZone:'UTC'}).replace(' г.',''), day=86400000
 function show(s){modal.innerHTML=s+'<br>'+btn('Закрыть','modal.close()');modal.showModal()}
 function info(s){show('<h2>'+s+'</h2>Визуальный макет · изменения данных отключены.<p></p>')}
-function pick(i){sel=i;if(group(i)==i)closed=closed.includes(i)?closed.filter(x=>x!=i):[...closed,i];if(compare)card=true;draw()}
+const hasChildren=i=>group(i)===i&&i+1<rows.length&&group(i+1)===i
+function pick(i){sel=i;if(hasChildren(i))closed=closed.includes(i)?closed.filter(x=>x!=i):[...closed,i];if(compare)card=true;draw()}
 function move(n){if(daily()){anchorDate=(anchorDate??+date(month))+n*day;draw();return}anchorDate=null;month+=n*[1,3,6,12][scale];draw()}
 let dayMode=false,anchorDate=null,hiddenLines=new Set()
-const graphs=()=>page===4&&loadMode===2,daily=()=>(graphs()||page===3)&&dayMode
+const graphs=()=>page===4&&loadMode===2,daily=()=>page>=3&&dayMode
 function setScale(i){dayMode=i<0;scale=Math.max(i,0);draw()}
-function zoom(n){setScale(Math.max((graphs()||page===3)?-1:0,Math.min(3,(daily()?-1:scale)+n)))}
+function zoom(n){setScale(Math.max(-1,Math.min(3,(daily()?-1:scale)+n)))}
 function rolling(view,origin,step,pixels,initial,update){
  enablePan(view)
  view.scrollLeft=initial
@@ -223,9 +224,10 @@ year.onchange=()=>{anchorDate=null;month+=(+year.value-date(month).getUTCFullYea
 $('nav').innerHTML=tabs.map((x,i)=>btn(x,'page='+i+';sel=-1;draw()',page==i?'on':'')).join('')
 let gantt=page==3,load=page==4,chart=gantt||load,tree=gantt||page==2
 let bar=load?btn('ⓘ Как считается загрузка?', "show('Плановые часы за неделю ÷ норма × 100%. Нажмите на ячейку для детализации.<p></p>')"): [tree?'+ Задача':'+ Добавить',...(gantt?['+ Проект']:[]),gantt?'Изменить':'Редактировать','Удалить'].map(cmd).join('')
-if(tree)bar+=(gantt?'':cmd('+ Проект'))+btn('− Свернуть','closed=roots.slice();draw()','plain')+btn('＋ Развернуть','closed=[];draw()','plain')
-if(page==1)bar+='<input placeholder="Поиск по справочнику" oninput="document.querySelectorAll(\'tbody tr\').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(this.value.toLowerCase()))"><em></em>'+cmd('Создать задачу из шаблона')
-if(chart)bar+='<em></em>'+btn('Сегодня','month=11;anchorDate=daily()?Date.UTC(2026,11,15):null;draw()')+btn('‹','move(-1)')+'<select onchange="setScale(this.selectedIndex-((graphs()||page===3)?1:0))">'+options((graphs()||page===3)?['День',...scales]:scales,daily()?'День':scales[scale])+'</select>'+btn('›','move(1)')+btn('−','zoom(1)')+btn('+','zoom(-1)')
+if(tree)bar+=(gantt?'':cmd('+ Проект'))+btn('− Свернуть','closed=roots.filter(hasChildren);draw()','plain')+btn('＋ Развернуть','closed=[];draw()','plain')
+if(page==1)bar+='<input placeholder="Поиск по справочнику" oninput="document.querySelectorAll(\'tbody tr\').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(this.value.toLowerCase()))"><em></em>'+cmd('Создать задачу из шаблона')+btn('Предпросмотр проекта','previewProject()')
+if(tree)bar+=btn('Сохранить как типовую задачу','saveAsTemplate()')
+if(chart)bar+='<em></em>'+btn('Сегодня','month=11;anchorDate=daily()?Date.UTC(2026,11,15):null;draw()')+btn('‹','move(-1)')+'<select onchange="setScale(this.selectedIndex-1)">'+options(['День',...scales],daily()?'День':scales[scale])+'</select>'+btn('›','move(1)')+btn('−','zoom(1)')+btn('+','zoom(-1)')
 const span=[1,3,6,12][scale],m=Math.floor(month/span)*span,step=load||scale?7:1
 const unit=daily()?132:[48,78,43,29][scale],buffer=Math.ceil(innerWidth*3/unit),origin=anchorDate??+date(m)
 const base=Math.floor(origin/day)*day,first=base-(scale?(new Date(base).getUTCDay()+6)%7:0)*day
@@ -239,9 +241,10 @@ if(load&&loadMode!==2){
  const pad=Math.ceil(innerWidth*3/loadWidth)+6
  loadOrigin=anchorDate??+ticks[0]
  const base=new Date(Math.floor(loadOrigin/day)*day)
- const mon=+base-(base.getUTCDay()+6)%7*day
- loadInitial=(pad+(loadOrigin-mon)/(7*day))*loadWidth
- ticks=Array.from({length:pad*3},(_,k)=>new Date(mon+(k-pad)*7*day))
+ const interval=daily()?1:7
+ const mon=+base-(daily()?0:(base.getUTCDay()+6)%7)*day
+ loadInitial=(pad+(loadOrigin-mon)/(interval*day))*loadWidth
+ ticks=Array.from({length:pad*3},(_,k)=>new Date(mon+(k-pad)*interval*day))
 }
 if(gantt&&scale)ticks=ticks.map(d=>new Date(+d-(d.getUTCDay()+6)%7*day))
 const off=d=>!scale&&[0,6].includes(d.getUTCDay())
@@ -264,10 +267,10 @@ if(load){
 bar=btn('Отчёт','openReport()','primary')+bar
 bar='<div class="modes" role="group" aria-label="Вид загрузки">'+['Обычный','Heatmap','Графики'].map((x,i)=>'<button aria-pressed="'+(loadMode===i)+'" onclick="switchLoad('+i+')">'+x+'</button>').join('')+'</div>'+bar
 axis=ticks.map(d=>'<th style="text-align:center">№ '+week(d)+(Math.floor((date(11).getTime()+14*day-d)/day/7)==0?' •':'')+'<br>'+d.toLocaleDateString('ru',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'})+'</th>').join('')
-body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+capacityFor(j)+' ч</small></td>'+ticks.map(d=>{
-const w=week(d),a=weeklyHours(d),h=j===names.length?a.reduce((x,y)=>x+y,0):a[j],p=Math.round(loadPercent(h,j))
+body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+capacityFor(j,daily())+' ч</small></td>'+ticks.map(d=>{
+const w=week(d),a=daily()?dayHours(d):weeklyHours(d),h=j===names.length?a.reduce((x,y)=>x+y,0):a[j],p=Math.round(loadPercent(h,j,daily()))
 const tone=p>100?'#db5649':p>80?'#df9f24':'#22a285'
-const click=' onclick="detail('+j+','+w+','+h+')" title="'+name+' · № '+w+' · '+h+' ч · '+p+'%"'
+const click=' onclick="detail('+j+','+Number(d)+','+h+')" title="'+name+' · '+(daily()?d.toLocaleDateString('ru',{timeZone:'UTC'}):'№ '+w)+' · '+h+' ч · '+p+'%"'
 const start='<td class="heat '+['normal','heatmap','plot'][loadMode]+'"'+click+' style="--tone:'+tone+';'
 const hours='<small>'+h+' ч</small>'
 if(loadMode===0)return start+'"><b></b>'+p+'%'+hours+'</td>'
@@ -276,8 +279,8 @@ return start+'background:color-mix(in srgb,'+tone+' '+intensity+'%,white)">'+p+'
 }else if(!page)body=names.map((x,i)=>'<tr class="'+(sel==i?'selected':'')+'" onclick="sel='+i+';draw()">'+cells([x,employees[i][2]])+'</tr>').join('')
 else if(page===1)body=catalog.map(item=>'<tr class="'+(sel===item.id?'selected':'')+'" onclick="selectTemplate(this,'+item.id+')">'+cells([item.id,escapeText(item.name),escapeText(item.category),item.count+' · '+item.unit,item.hours,item.total,escapeText(item.note)])+'</tr>').join('')
 else rows.forEach(([name,j,a,b],i)=>{
-let g=group(i)==i&&rows[i+1]&&group(i+1)==i
-if(page==1?(g||i>=13):!g&&(closed.includes(group(i))||gantt&&filter>=0&&filter!=j))return
+let g=hasChildren(i)
+if(page==1?(g||i>=13):!g&&(group(i)!==i&&closed.includes(group(i))||gantt&&filter>=0&&filter!=j))return
 let title=g?(closed.includes(i)?'▸':'▾')+'　'+name:'　<i style="background:'+colors[j]+'"></i>'+name+(gantt?(compact?'　<small style="display:inline;margin:0">':'<small>')+names[j]+'</small>':'')
 let content=''
 if(gantt){
@@ -289,7 +292,7 @@ const finishActual=actual?.finish?asOffset(actual.finish):Math.max(startActual,a
 const icon='<svg viewBox="0 0 20 20" fill="'+(g?'#16a58c':'#719ce9')+'">'+(g?'<path d="M1 4h7l2 2h9v11H1z"/>':'<path d="M4 2h8l4 4v12H4z"/><path stroke="white" d="M7 9h6M7 12h6"/>')+'</svg>'
 title='<div class=gridname><span>'+(g?(closed.includes(i)?'▸':'▾'):'　　')+icon+name+(!g&&!compact?'<small>'+names[j]+'</small>':'')+'</span><span style="text-align:center">'+fmtTask(a).slice(0,6)+fmtTask(a).slice(-2)+'</span>'+ (b-a+1)+'</div>'
 content='<td class=name>'+title+'</td><td class=track data-row="'+i+'" title="'+name+' · '+fmtTask(a)+'–'+fmtTask(b)+(g?'':' · '+pct+'%')+'" style="--w:'+100/n+'%">'+shade+(g?rect(a,b,'#129b85',name.split(' ·')[0]):compare&&actual?rect(asOffset(actual.baseline),asOffset(actual.deadline),'#c7dcff','','height:7px;top:29%')+(startActual!==null?rect(startActual,finishActual,actual.finish?'#16836b':'#3072dc','','height:11px;top:66%'):''):rect(a,b,'linear-gradient(90deg,#3068ce '+pct+'%,#699af0 '+pct+'%)',scale?'':pct+'%'))+line(false)+'</td>'
-}else content=cells(page==1?[i,name,'Проектирование',5+' дн.',40,40,'—']:[title,names[j],g?'—':rows[group(i)][0].split(' ·')[0],fmtTask(a),fmtTask(b),g?'—':rows[i][4]])
+}else content=cells(page==1?[i,name,'Проектирование',5+' дн.',40,40,'—']:[title,names[j],group(i)===i?'—':rows[group(i)][0].split(' ·')[0],fmtTask(a),fmtTask(b),g?'—':rows[i][4]])
 body+='<tr class="'+(sel==i?'selected':g?'group':'')+'" onclick="pick('+i+')">'+content+'</tr>'
 })
 let side=''
@@ -312,7 +315,7 @@ if(gantt){
  view.id='loadPan'
  table.before(view);view.append(table)
  table.style.width=(218+ticks.length*loadWidth)+'px'
- rolling(view,loadOrigin,7,loadWidth,loadInitial,()=>{
+ rolling(view,loadOrigin,daily()?1:7,loadWidth,loadInitial,()=>{
   if(loadMode===1&&$('#personal')&&$('#personal').dataset.year!==year.value){
    $('#personal').dataset.year=year.value
    $('#personal').closest('.scroll').querySelector('strong').textContent='Личная загрузка · '+year.value
@@ -374,7 +377,36 @@ paths+='<path d="M'+x+' '+y+route+'" fill="none" stroke="#7186a4" stroke-width="
 table.insertAdjacentHTML('beforeend','<svg class="links" width="100%" height="100%">'+paths+'</svg>')
 }
 window.addEventListener('resize',links)
-function detail(j,w,h){let cap=capacityFor(j);show('<h2>'+(names[j]||'Отдел')+' · Неделя № '+w+'</h2>'+h+' из '+cap+' ч<p>'+(h>cap?'Перегрузка '+(h-cap):'Свободно '+(cap-h))+' ч</p>'+btn('На диаграмму','modal.close();page=3;filter='+(j===names.length?-1:j)+';closed=[];draw()'))}
+async function checkUpdates(button){
+ const label=button.textContent
+ button.disabled=true
+ button.textContent='Открываем окно обновлений…'
+ const reset=()=>{button.textContent=label;button.disabled=false}
+ try{
+  const error=await window.pywebview.api.check_updates()
+  if(error){reset();show('<p>'+escapeText(error)+'</p>');return}
+  setTimeout(reset,10000)
+ }catch(error){reset();show('<p>Не удалось запустить проверку обновлений.</p>')}
+}
+function detail(j,first,h){
+ const isDay=daily(), cap=capacityFor(j,isDay)
+ const owner=employees[j]?.[0], parents=new Set(tasks.map(task=>task[3]))
+ const parts=[]
+ for(const [id,name,employee,parent,start,finish,hours] of tasks){
+  if(parents.has(id)||(owner!==undefined&&owner!==employee))continue
+  let total=0
+  for(let offset=0;offset<(isDay?1:7);offset++){
+   const time=first+offset*day
+   if(new Date(time).getUTCDay()%6&&time>=Date.parse(start)&&time<=Date.parse(finish))total+=hours/5
+  }
+  if(total)parts.push('<li>'+escapeText(name)+' — '+num(total)+' ч</li>')
+ }
+ const period=isDay?new Date(first).toLocaleDateString('ru',{timeZone:'UTC'}):'Неделя № '+week(new Date(first))
+ show('<h2>'+(names[j]||'Отдел')+' · '+period+'</h2>'+num(h)+' из '+num(cap)+' ч<p>'+
+  (h>cap?'Перегрузка '+num(h-cap):'Свободно '+num(cap-h))+' ч</p>'+
+  (parts.length?'<ul>'+parts.join('')+'</ul>':'<p>Запланированных задач нет.</p>')+
+  btn('На диаграмму','modal.close();page=3;anchorDate='+first+';filter='+(owner===undefined?-1:j)+';closed=[];draw()'))
+}
 const escapeText=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
 let employees=[], tasks=[], rowIds=[], catalog=[], executionRecords={}, taskLinks=[]
 function editLinks(){
@@ -433,7 +465,48 @@ function selectTemplate(row,id){
  row.parentElement.querySelector('.selected')?.classList.remove('selected')
  row.classList.add('selected')
 }
-function catalogAction(action){
+async function saveAsTemplate(){
+ const id=rowIds[sel]
+ if(id===undefined){show('<h2>Выберите задачу</h2>');return}
+ try{
+  const seed=await window.pywebview.api.template_from_task(id)
+  if(seed)catalogAction('+ Добавить',seed)
+  else show('<p>Задача больше недоступна.</p>')
+ }catch(error){show('<p>Не удалось прочитать задачу.</p>')}
+}
+function previewProject(){
+ if(!catalog.length){show('<p>Сначала добавьте типовые задачи.</p>');return}
+ const ids=[]
+ modal.innerHTML='<h2>Предпросмотр проекта</h2><label>Начало<input type="date" id="previewDate"></label><label>Шаблон<select id="previewTemplate"></select></label><button id="previewAdd">Добавить этап</button><ol id="previewSteps"></ol><p role="status"></p><button onclick="modal.close()">Закрыть</button>'
+ const start=$('#previewDate'), select=$('#previewTemplate'), list=$('#previewSteps')
+ const status=modal.querySelector('[role=status]')
+ start.value=new Date().toLocaleDateString('sv-SE')
+ for(const item of catalog)select.add(new Option(item.name,item.id))
+ let revision=0
+ async function render(){
+  const request=++revision
+  list.replaceChildren()
+  status.textContent=''
+  try{
+   const result=await window.pywebview.api.preview_project(start.value,ids)
+   if(request!==revision||!modal.open)return
+   status.textContent=result.error??''
+   ids.forEach((id,index)=>{
+    const row=document.createElement('li'), remove=document.createElement('button')
+    const step=result.steps?.[index]
+    row.textContent=step?step[0]+' · '+step[1]+' — '+step[2]+' · '+num(step[3])+' ч':catalog.find(item=>item.id===id)?.name??''
+    remove.textContent='Убрать'
+    remove.onclick=()=>{ids.splice(index,1);render()}
+    row.append(remove)
+    list.append(row)
+   })
+  }catch(error){if(request===revision)status.textContent='Не удалось рассчитать сроки.'}
+ }
+ $('#previewAdd').onclick=()=>{ids.push(Number(select.value));render()}
+ start.onchange=render
+ modal.showModal()
+}
+function catalogAction(action,seed=null){
  const adding=action==='+ Добавить'
  const item=catalog.find(row=>row.id===sel)
  if(!adding&&!item){show('<h2>Выберите шаблон в таблице</h2>');return}
@@ -444,9 +517,9 @@ function catalogAction(action){
  modal.insertAdjacentHTML('beforeend','<p role="status"></p><button class="primary">'+(removing?'Удалить':'Сохранить')+'</button><button onclick="modal.close()">Отмена</button>')
  const form=$('#catalogForm'), f=form?.elements
  if(f){
-  f.title.value=adding?'':item.name
+  f.title.value=adding?seed?.name??'':item.name
   for(const [field,value] of Object.entries({category:'',count:1,unit:'Рабочие дни',hours:0,note:'',color:'#2177df'}))
-   f[field].value=adding?value:item[field]
+   f[field].value=adding?seed?.[field]??value:item[field]
  }
  modal.querySelector('.primary').onclick=async event=>{
   if(form&&!form.reportValidity())return
@@ -482,7 +555,7 @@ function taskAction(action,template=null){
   fields.title.value=template?.name??(adding?'':task[1])
   for(const [id,name] of employees)fields.owner.add(new Option(name,id))
   fields.parent.add(new Option('Без родителя',''))
-  for(const [id,name] of tasks)if(id!==task?.[0])fields.parent.add(new Option(name,id))
+  for(const [id,name] of tasks)if(adding||id!==task?.[0])fields.parent.add(new Option(name,id))
   fields.parent.value=(adding?(project?'':task?.[0]):task[3])??''
   fields.parent.disabled=project
   if(!adding)fields.owner.value=task[2]

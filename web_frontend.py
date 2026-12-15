@@ -5,6 +5,8 @@ screen so the Windows build and localhost preview use the same visual system.
 """
 from pathlib import Path
 import base64
+import ctypes
+import logging
 import re
 from datetime import date
 import math
@@ -13,6 +15,8 @@ import templates
 import execution
 import sys
 from contextlib import closing
+from tempfile import NamedTemporaryFile
+from threading import Event
 
 
 def _data(db_path):
@@ -66,9 +70,43 @@ class DesktopAPI:
         self._path = path
         self._ready = ready
         self._version = version
+        self._initialized = Event()
 
     def load(self):
         return _data(self._path)
+
+    def preview_project(self, start, ids):
+        from planner import connect
+
+        try:
+            with closing(connect(self._path)) as db:
+                catalog = {item.id: item for item in templates.catalog(db)}
+                steps = templates.schedule(date.fromisoformat(start), [catalog[key] for key in ids])
+            return {"steps": [[item.name, first.isoformat(), last.isoformat(), item.total]
+                              for item, first, last in steps]}
+        except (ValueError, KeyError) as error:
+            return {"error": str(error) if isinstance(error, ValueError) else "Шаблон больше недоступен."}
+
+    def template_from_task(self, key):
+        from planner import connect, duration
+
+        with closing(connect(self._path)) as db:
+            task = db.execute("SELECT name,start,finish,hours FROM tasks WHERE id=?", (key,)).fetchone()
+            if task is None:
+                return None
+            name, start, finish, hours = task
+            days = duration(date.fromisoformat(start), date.fromisoformat(finish))[1]
+            return dict(name=name, category="", count=max(1, days), unit=templates.DAYS,
+                        hours=hours, note="", color=templates.task_color(db, key))
+
+    def check_updates(self):
+        import settings
+
+        try:
+            settings.launch("Launcher.exe", "--check")
+        except OSError:
+            return "Не удалось открыть лаунчер. Проверьте, что Launcher.exe находится рядом с папкой App."
+        return None
 
     def update_requested(self):
         request = self._path.parent / "shutdown.request"
@@ -259,19 +297,69 @@ class DesktopAPI:
             temporary.write_text(self._version, encoding="utf-8")
             temporary.replace(self._ready)
             self._ready = None
+        self._initialized.set()
 
 
 def start(db_path, ready=None, version=None):
-    import webview
+    import settings
 
-    root = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "webui"
-    webview.create_window(
-        "Workload Planner",
-        str(root / "planner.html"),
-        js_api=DesktopAPI(db_path, ready, version),
-        width=1524,
-        height=960,
-        min_size=(1000, 650),
-        text_select=True,
-    )
-    webview.start(gui="edgechromium", debug=False)
+    log_path = settings.LOCAL / "webview-start.log"
+    logger = logging.getLogger("pywebview")
+    handler = None
+    stage = "подготовка профиля"
+    try:
+        profile = settings.LOCAL / "WebView2"
+        profile.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(log_path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.info("Startup: frozen=%s updated=%s profile=%s", settings.FROZEN, ready is not None, profile)
+        with NamedTemporaryFile(dir=profile):
+            pass
+
+        stage = "загрузка pywebview"
+        import webview
+        from webview.http import BottleServer
+
+        class ProfileAssetServer(BottleServer):
+            @classmethod
+            def start_server(cls, urls, http_port, **kwargs):
+                # Persistent profiles otherwise share pywebview's default port.
+                return super().start_server(urls, None, **kwargs)
+
+        root = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "webui"
+        api = DesktopAPI(db_path, ready, version)
+        window = webview.create_window(
+            "Workload Planner", str(root / "planner.html"), js_api=api,
+            width=1524, height=960, min_size=(1000, 650), text_select=True,
+        )
+        closed = Event()
+        window.events.closed += closed.set
+
+        def verify_start():
+            if api._initialized.wait(20) or closed.is_set():
+                return
+            logger.error("Startup timed out: Edge controller or HTML/SQLite bridge did not report readiness")
+            window.destroy()
+
+        stage = "создание окна WebView2 и подключение SQLite"
+        webview.start(verify_start, gui="edgechromium", debug=False,
+                      private_mode=False, storage_path=str(profile),
+                      server=ProfileAssetServer)
+        if not api._initialized.is_set():
+            raise RuntimeError("Интерфейс не подтвердил готовность.")
+    except Exception as error:
+        logger.exception("Startup failed at %s (HRESULT=%s)", stage, getattr(error, "HResult", None))
+        if ready is None:
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                f"Не удалось открыть Workload Planner. Этап: {stage}.\n"
+                f"Проверьте установку Microsoft Edge WebView2 Runtime и доступ на запись к профилю.\n\nЖурнал: {log_path}",
+                "Workload Planner", 0x10,
+            )
+        raise SystemExit(1) from error
+    finally:
+        if handler is not None:
+            logger.removeHandler(handler)
+            handler.close()
