@@ -320,12 +320,13 @@ class App(tk.Tk):
         style.configure(
             "Gold.TButton",
             background=tl.GOLD,
+            foreground="white",
             font=("Segoe UI", 10, "bold"),
-            bordercolor="#e6ab15",
+            bordercolor=tl.GOLD,
             lightcolor=tl.GOLD,
             darkcolor=tl.GOLD,
         )
-        style.map("Gold.TButton", background=[("active", "#ffdb69")])
+        style.map("Gold.TButton", background=[("active", "#1e50aa")])
         style.configure("TNotebook", borderwidth=0, tabmargins=0)
         style.configure(
             "TNotebook.Tab",
@@ -477,7 +478,6 @@ class App(tk.Tk):
             relief="flat",
             command=self.layout.reset,
         ).pack(side="right")
-        self.load.bind("<Button-1>", self.open_week)
         self.refresh()
 
     def destroy(self):
@@ -555,7 +555,11 @@ class App(tk.Tk):
     def move(self, n):
         if self.scale.get() == tl.PROJECT:
             self.scale.set("Квартал")
-        new = tl.shift(self.anchor, n * tl.SCALES[self.scale.get()])
+        new = (
+            self.anchor + dt.timedelta(days=n)
+            if self.scale.get() == "День"
+            else tl.shift(self.anchor, n * tl.SCALES[self.scale.get()])
+        )
         if 2000 <= new.year <= 2100:
             self.anchor = new
             self.year.set(str(new.year))
