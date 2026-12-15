@@ -1945,12 +1945,13 @@ def main():
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--shutdown", action="store_true")
     parser.add_argument("--updated", action="store_true")
-    parser.add_argument("--native", action="store_true", help="запустить резервный Tkinter-интерфейс")
+    parser.add_argument("--native", action="store_true", help="запустить основной Tkinter-интерфейс")
+    parser.add_argument("--mockup", action="store_true", help="открыть визуальный HTML-мокап")
     args = parser.parse_args()
     if args.shutdown:
         settings.shutdown(ROOT)
         return
-    if not args.native:
+    if args.mockup:
         try:
             from web_frontend import start
             start()
