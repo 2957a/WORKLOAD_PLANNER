@@ -1,0 +1,142 @@
+<!doctype html><html lang="ru"><meta charset=utf-8><title>Workload Planner · Макет 02</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#192f50;font:14px "Segoe UI",sans-serif;min-width:1000px;display:flex;flex-direction:column;height:100vh;--blue:#2865d4;--line:#e4eaf3;--muted:#60728c}
+header,nav,section,footer,article,label{display:flex;align-items:center;gap:10px}header,nav{background:white;padding:0 2vw}header{height:68px;font-weight:600}header strong{letter-spacing:.6px;font-size:18px}header svg{width:49px;height:34px;margin-right:4px}em{flex:1}
+button,select,input{font:inherit;color:inherit;background:white;padding:8px 13px;border:1px solid #dbe3ee;border-radius:8px;cursor:pointer;font-weight:500}button:hover,select:hover{background:#edf4ff;color:var(--blue)}nav{border-bottom:1px solid var(--line);gap:24px}nav button,footer button,.plain{background:transparent;border:none}nav button{padding:13px 5px;color:var(--muted);border-radius:0;border-bottom:3px solid transparent;font-size:15px}nav .on{color:var(--blue);border-color:var(--blue);font-weight:650}
+main{padding:0 2vw;flex:1;display:flex;flex-direction:column;min-height:0}section{padding:18px 0;gap:6px;flex-wrap:wrap}section button{padding:8px 11px}.primary{background:var(--blue);color:white;border-color:var(--blue)}.workspace{display:flex;min-height:0;flex:1;background:white;border:1px solid var(--line);border-radius:15px;overflow:hidden;box-shadow:0 5px 18px #21395706}.scroll{overflow:auto;flex:1}aside{width:275px;padding:22px;border-left:1px solid var(--line);overflow:auto}h2{font-size:19px;margin:9px 0 16px}small,footer,article{font-size:13px;color:var(--muted)}aside p{display:flex;justify-content:space-between;margin:19px 0}aside button{width:100%}hr{border:none;border-top:1px solid var(--line);margin:23px 0}
+table{width:100%;border-spacing:0;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:0 17px;height:53px;border-bottom:1px solid var(--line)}th{background:#f8fafd;color:#526682;font-size:13px;font-weight:600}thead{position:sticky;top:0;z-index:3}tbody tr{cursor:pointer}tbody tr:hover{background:#f5f9ff}.group{background:#f0f4fb;font-weight:650}.selected{background:#e8f1ff;box-shadow:inset 3px 0 var(--blue)}.compact td{height:35px}.name{width:290px;min-width:250px}.name small{display:block;margin-left:25px}.axis,.track{padding:0;position:relative;text-align:center;border-left:1px solid var(--line)}.axis{height:65px}.ticks,.months{display:flex;height:32px;align-items:center}.months{border-bottom:1px solid var(--line)}.ticks span{flex:1;font-size:12px}.track{background:linear-gradient(to right,transparent calc(100% - 1px),#e8edf5 0) 0 0/var(--w) 100%}
+.bar{position:absolute;height:20px;top:50%;transform:translateY(-50%);border-radius:5px;color:white;font:600 12px/20px "Segoe UI";overflow:hidden}.today{position:absolute;width:2px;background:#ea6455;top:0;bottom:-1px;z-index:2}.today b{position:absolute;bottom:2px;transform:translateX(-50%);background:#d94d41;color:white;border-radius:6px;padding:5px}
+article{padding:14px 0;flex-wrap:wrap}i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}label{gap:4px;cursor:pointer}input{accent-color:var(--blue)}footer{border-top:1px solid var(--line);padding:5px 2vw;background:white}footer button{padding:7px}.heat{text-align:center;border:3px solid white;border-radius:10px;font-weight:650;min-width:74px}.heat small{display:block;color:inherit;font-weight:400}.heat:hover{outline:2px solid var(--blue)}dialog{width:420px;color:inherit;border:0;border-radius:15px;padding:26px;box-shadow:0 20px 70px #12284933}dialog::backdrop{background:#13284945}dialog button{margin:5px}dialog input{width:100%;margin:8px 0}
+.dg{table-layout:fixed;position:relative;--left:450px}.dg tr{height:48px}.dg td{height:48px}.dg.compact td,.dg.compact tbody tr{height:36px}.dg tr>:first-child{position:sticky;left:0;width:var(--left);padding:0 12px;z-index:2;background:white;box-shadow:2px 0 4px #21395712}.dg thead tr>:first-child{background:#f8fafd}.dg .group>:first-child{background:#f0f4fb}.dg .selected>:first-child{background:#e8f1ff}.gridname{display:grid;grid-template-columns:1fr 78px 52px;align-items:center;text-align:center;font-size:13px}.gridname>span{text-align:left;overflow:hidden;text-overflow:ellipsis}.gridname small{margin:0 0 0 49px;font-weight:400}.gridname svg{vertical-align:middle;margin:0 9px;width:17px;height:17px}.dg .bar{height:24px;line-height:24px;border-radius:4px;box-shadow:inset 0 0 0 1px #153d7620}.dg .group .bar{height:18px;line-height:18px}.dg .ticks span{line-height:32px}.off{background:#859abb13}.links{position:absolute;inset:0;pointer-events:none;z-index:1}.dg .today{pointer-events:none}.dg .today b{top:3px;bottom:auto}.dg .axis .today{top:32px}.dg .axis .today b{top:-30px}.dg .months{justify-content:start;padding-left:12px}.dg .months span:first-letter{text-transform:uppercase}.dg .track:hover .bar{filter:brightness(.93)}@media(max-width:1300px){.dg{--left:410px}}
+.dg .axis .today b{top:3px;white-space:nowrap;transform:translateX(-50%);padding:5px 3px;font-size:11px}
+.pan{scrollbar-width:thin;scrollbar-color:#b5c5dc transparent;overscroll-behavior:contain}
+.pan .dg{user-select:none;touch-action:none}
+.pan .dg :is(.track,.axis){cursor:grab}
+.pan.dragging,.pan.dragging *{cursor:grabbing!important}
+</style>
+<header><svg xmlns="http://www.w3.org/2000/svg" width="370" height="236" viewBox="90 4 370 236">
+<path fill="#ffc328" d="M95 236V196L127 163 123 126 134 97 122 99 141 68 219 19 299 21 267 39 266 73 277 44 350 8 414 46 441 34 445 46 435 64 441 78 439 98 456 125 442 137 418 128 407 132 351 118 338 78 337 140 311 159 300 194 302 226H312V236H267L254 169 274 102 246 155 219 158 212 130 207 158 183 186 129 219V226H140V236Z M374 69L383 53 394 48 404 59 399 42 391 39 379 44Z M175 206L195 195 214 175 222 218H232V229H187Z M348 137L405 149 413 182 433 218H443V229H398L360 172Z" fill-rule="evenodd"/>
+</svg><strong>WORKLOAD PLANNER</strong><em></em>ISO-год <select id=year></select><button class=plain onclick="draw()">↻　Обновить</button></header>
+<nav></nav><main></main><footer>3 проекта　·　10 задач　·　3 сотрудника<em></em><button onclick="location.reload()">Сбросить вид</button>Макет 02　·　Демоданные<button onclick="info('Проверить обновления')">Проверить обновления</button></footer><dialog id=modal></dialog>
+<script>
+const $=s=>document.querySelector(s), tabs=['Сотрудники','Справочник задач','Задачи','Диаграмма Ганта','Загрузка'], names=['Иванов И. И.','Петров А. С.','Сидорова Е. В.'], colors=['#3072dc','#8167cf','#159b91'], scales=['Месяц','Квартал','Полугодие','Год']
+const rows=[['205/55 R16 · Cordiant Sport',0,1,25],['Подготовка ТЗ',0,1,4],['Разработка профиля',1,3,9],['Чертежи профиля шины',0,7,17],['Чертежи боковины',1,14,21],['Проверка документации',2,18,24],['215/60 R17 · Snow Cross 3',1,5,30],['Эскиз протектора',2,5,14],['Разработка 3D-модели',1,11,24],['Согласование КД',0,22,30],['195/65 R15 · Cordiant Sport',2,9,29],['Расчёты профиля',0,9,21],['Подготовка мастер-модели',2,15,29]]
+const group=i=>i>=10?10:i>=6?6:0, btn=(s,f,c='')=>'<button class="'+c+'" onclick="'+f+'">'+s+'</button>', cmd=s=>btn(s,"info('"+s+"')",s.startsWith('+ ')&&s!='+ Проект'?'primary':''), options=(a,v)=>a.map(x=>'<option '+(x==v?'selected':'')+'>'+x+'</option>').join('')
+let page=3,sel=3,card=false,compare=false,compact=false,closed=[],filter=-1,scale=0,month=11
+const date=m=>new Date(Date.UTC(2026,m,1)), label=m=>date(m).toLocaleString('ru',{month:'long',year:'numeric',timeZone:'UTC'}).replace(' г.',''), day=86400000
+function show(s){modal.innerHTML=s+'<br>'+btn('Закрыть','modal.close()');modal.showModal()}
+function info(s){show('<h2>'+s+'</h2>Визуальный макет · изменения данных отключены.<p></p>')}
+function pick(i){sel=i;if(group(i)==i)closed=closed.includes(i)?closed.filter(x=>x!=i):[...closed,i];if(compare)card=true;draw()}
+function move(n){month+=n*[1,3,6,12][scale];draw()}
+function zoom(n){scale=Math.max(0,Math.min(3,scale+n));draw()}
+function filters(){show('<h2>Исполнитель</h2>'+['Все сотрудники',...names].map((x,i)=>btn(x,'filter='+(i-1)+';modal.close();draw()')).join(''))}
+function check(k,t,v){return '<label><input type=checkbox '+(v?'checked':'')+' onchange="'+k+'=this.checked;draw()">'+t+'</label>'}
+function draw(){
+const oldView=$('.pan'), period=month+'/'+scale
+const keep=oldView?.dataset.period===period
+const previousX=oldView?.scrollLeft,previousY=oldView?.scrollTop
+year.innerHTML=options(Array.from({length:101},(_,i)=>2000+i),date(month).getUTCFullYear())
+year.onchange=()=>{month+=(+year.value-date(month).getUTCFullYear())*12;draw()}
+$('nav').innerHTML=tabs.map((x,i)=>btn(x,'page='+i+';sel=-1;draw()',page==i?'on':'')).join('')
+let gantt=page==3,load=page==4,chart=gantt||load,tree=gantt||page==2
+let bar=load?btn('ⓘ Как считается загрузка?', "show('Плановые часы за неделю ÷ норма × 100%. Нажмите на ячейку для детализации.<p></p>')"): [tree?'+ Задача':'+ Добавить',...(gantt?['+ Проект']:[]),gantt?'Изменить':'Редактировать','Удалить'].map(cmd).join('')
+if(tree)bar+=(gantt?'':cmd('+ Проект'))+btn('− Свернуть','closed=[0,6,10];draw()','plain')+btn('＋ Развернуть','closed=[];draw()','plain')
+if(page==1)bar+='<input placeholder="Поиск по справочнику" oninput="document.querySelectorAll(\'tbody tr\').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(this.value.toLowerCase()))"><em></em>'+cmd('Предпросмотр проекта')
+if(chart)bar+='<em></em>'+btn('Сегодня','month=11;draw()')+btn('‹','move(-1)')+'<select onchange="scale=this.selectedIndex;draw()">'+options(scales,scales[scale])+'</select>'+btn('›','move(1)')+btn('−','zoom(1)')+btn('+','zoom(-1)')
+const span=[1,3,6,12][scale],m=Math.floor(month/span)*span,start=date(m),days=(date(m+span)-start)/day,offset=(date(11)-start)/day,step=load||scale?7:1,n=Math.ceil(days/step),pos=x=>100*(offset+x-1)/days
+const now=pos(15.5),line=h=>now>=0&&now<100?'<div class=today style="left:'+now+'%">'+(h?'<b>15.12</b>':'')+'</div>':''
+let ticks=Array.from({length:load?Math.ceil((days+(start.getUTCDay()+6)%7)/7):n},(_,i)=>new Date(+start+(i*step-(load?(start.getUTCDay()+6)%7:0))*day))
+if(gantt&&scale)ticks=ticks.map(d=>new Date(+d-(d.getUTCDay()+6)%7*day))
+const off=d=>!scale&&[0,6].includes(d.getUTCDay())
+const shade=ticks.map((d,k)=>off(d)?'<span class=off style="position:absolute;inset:0 auto 0 '+k*100/n+'%;width:'+100/n+'%"></span>':'').join('')
+const week=d=>{let t=new Date(+d+(3-(d.getUTCDay()+6)%7)*day);return 1+Math.floor((t-Date.UTC(t.getUTCFullYear(),0,1))/day/7)}
+let axis='<th class=axis><div class=months>'+Array.from({length:span},(_,i)=>'<span style="flex:1">'+(span>6?label(m+i).slice(0,3):label(m+i))+'</span>').join('')+'</div><div class=ticks>'+ticks.map(d=>'<span class="'+(off(d)?'off':'')+'">'+(step==1?d.getUTCDate():week(d))+'</span>').join('')+'</div>'+line(true)+'</th>'
+let heads=[['Сотрудник','Часов / неделю'],['№','Типовая задача','Категория','Срок','Часов / нед.','Всего часов','Примечание'],['Задача','Исполнитель','Родитель','Начало','Окончание','Часов / неделю'],['Задача / Исполнитель'],['Сотрудник']][page]
+if(gantt)heads=['<div class=gridname><span>Задача / Исполнитель</span>Начало <b>Дней</b></div>'.replace('Начало ','<b>Начало</b>')]
+const cells=(a,t='td')=>a.map(x=>'<'+t+'>'+x+'</'+t+'>').join('')
+let body=''
+if(load){
+axis=ticks.map(d=>'<th style="text-align:center">№ '+week(d)+(Math.floor((date(11).getTime()+14*day-d)/day/7)==0?' •':'')+'<br>'+d.toLocaleDateString('ru',{day:'numeric',month:'short',timeZone:'UTC'})+'</th>').join('')
+body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+(j==3?120:40)+' ч</small></td>'+ticks.map(d=>{
+const w=week(d),a=[[21,42,24],[19,38,56],[46,36,34],[36,16,44],[22,28,30]][(w+1)%5],h=j==3?a.reduce((x,y)=>x+y):a[j],p=Math.round(h/(j==3?1.2:.4))
+return '<td class=heat style="background:'+(p>100?'#ffe5df;color:#ab392b':p>80?'#fff2ce;color:#855804':'#def5eb;color:#12654e')+'" onclick="detail('+j+','+w+','+h+')">'+p+'%<small>'+h+' ч</small></td>'}).join('')+'</tr>').join('')
+}else if(!page)body=names.map((x,i)=>'<tr class="'+(sel==i?'selected':'')+'" onclick="sel='+i+';draw()">'+cells([x,40])+'</tr>').join('')
+else rows.forEach(([name,j,a,b],i)=>{
+let g=group(i)==i
+if(page==1?g:!g&&(closed.includes(group(i))||gantt&&filter>=0&&filter!=j))return
+let title=g?(closed.includes(i)?'▸':'▾')+'　'+name:'　<i style="background:'+colors[j]+'"></i>'+name+(gantt?(compact?'　<small style="display:inline;margin:0">':'<small>')+names[j]+'</small>':'')
+let content=''
+if(gantt){
+const rect=(x,y,c,t='',style='')=>{let l=Math.max(0,pos(x)),r=Math.min(100,pos(y+1));return r<=l?'':'<div class=bar style="left:'+l+'%;width:'+(r-l)+'%;background:'+c+';'+style+'">'+t+'</div>'}
+const pct=[0,100,100,75,25,0,0,100,40,0,0,60,10][i]
+const icon='<svg viewBox="0 0 20 20" fill="'+(g?'#16a58c':'#719ce9')+'">'+(g?'<path d="M1 4h7l2 2h9v11H1z"/>':'<path d="M4 2h8l4 4v12H4z"/><path stroke="white" d="M7 9h6M7 12h6"/>')+'</svg>'
+title='<div class=gridname><span>'+(g?(closed.includes(i)?'▸':'▾'):'　　')+icon+name+(!g&&!compact?'<small>'+names[j]+'</small>':'')+'</span><span style="text-align:center">'+String(a).padStart(2,'0')+'.12.26</span>'+ (b-a+1)+'</div>'
+content='<td class=name>'+title+'</td><td class=track data-row="'+i+'" title="'+name+' · '+a+'–'+b+' декабря'+(g?'':' · '+pct+'%')+'" style="--w:'+100/n+'%">'+shade+(g?rect(a,b,'#129b85',name.split(' ·')[0]):compare?rect(a,b,'#c7dcff','','height:7px;top:29%')+(a<=15?rect(a,Math.min(15,b),'#'+(b<15?'16836b':'3072dc'),'','height:11px;top:66%'):''):rect(a,b,'linear-gradient(90deg,#3068ce '+pct+'%,#699af0 '+pct+'%)',scale?'':pct+'%'))+line(false)+'</td>'
+}else content=cells(page==1?[i,name,'Проектирование',5+' дн.',40,40,'—']:[title,names[j],g?'—':rows[group(i)][0].split(' ·')[0],a+'.12.2026',b+'.12.2026',40])
+body+='<tr class="'+(sel==i?'selected':g?'group':'')+'" onclick="pick('+i+')">'+content+'</tr>'
+})
+let side=''
+if(gantt&&card){let r=rows[sel];side='<aside><small>КАРТОЧКА ЗАДАЧИ</small><h2>'+(r?r[0]:'Выберите задачу')+'</h2>'+(r?cmd('Внести факт')+'<hr>Исполнитель<p><b>'+names[r[1]]+'</b></p>Плановые сроки<p><b>'+r[2]+'.12 — '+r[3]+'.12.2026</b></p><hr>'+rows[group(sel)][0]:'')+'</aside>'}
+let legend=load?['До 80%','До 100%','Выше 100%']:compare?['Исходный план','В работе','Завершено']:['Проект','Задача','Выполненная часть']
+let palette=load?['#69bf9b','#e6ac35','#e36350']:compare?['#c7dcff','#3072dc','#16836b']:['#129b85','#699af0','#3068ce']
+$('main').innerHTML='<section>'+bar+'</section><div class=workspace><div class=scroll><table class="'+((gantt?'dg ':'')+(compact&&chart?'compact':''))+'" style="min-width:'+(gantt?450+n*27:0)+'px"><thead><tr>'+cells(heads,'th')+(chart?axis:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+side+'</div><article>'+(chart?legend.map((x,i)=>'<span><i style="background:'+palette[i]+'"></i>'+x+'</span>').join('')+'　<span style="color:#bf4238">│ Сегодня</span><em></em>'+(gantt?check('card','Карточка',card)+check('compare','План — Факт',compare)+btn(filter<0?'Фильтры':names[filter],'filters()'):'')+check('compact','Компактно',compact):'')+'</article>'
+if(gantt){
+ const grid=$('.dg')
+ if(!scale)grid.style.minWidth=(450+n*48)+'px'
+ enablePan(grid.parentElement)
+ grid.parentElement.dataset.period=period
+ if(keep)grid.parentElement.scrollTo(previousX,previousY)
+ if(!compare)links()
+}
+}
+function enablePan(view){
+ view.classList.add('pan')
+ let start=null,dragged=false
+ view.addEventListener('pointerdown',e=>{
+   if(!e.isPrimary||e.button!==0||!e.target.closest('.dg'))return
+   dragged=false
+   start={id:e.pointerId,x:e.clientX,y:e.clientY,left:view.scrollLeft,top:view.scrollTop}
+ })
+ function move(e){
+   if(!start||start.id!==e.pointerId)return
+   const dx=e.clientX-start.x,dy=e.clientY-start.y
+   if(!dragged){
+     if(Math.hypot(dx,dy)<5)return
+     dragged=true
+     view.setPointerCapture(e.pointerId)
+     view.classList.add('dragging')
+   }
+   view.scrollTo(start.left-dx,start.top-dy)
+ }
+ function finish(e){
+   if(!start||e.pointerId!==start.id)return
+   start=null
+   view.classList.remove('dragging')
+ }
+ view.addEventListener('pointermove',move)
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(event,finish)
+ view.addEventListener('pointerleave',e=>{if(!dragged)finish(e)})
+ view.addEventListener('click',e=>{
+   if(dragged&&e.detail){e.preventDefault();e.stopImmediatePropagation()}
+   dragged=false
+ },true)
+}
+function links(){
+const table=$('.dg');if(!table||compare)return
+table.querySelector('.links')?.remove()
+const t=table.getBoundingClientRect()
+let paths=''
+for(const [a,b] of [[1,3],[2,4],[3,5],[7,9]]){
+const from=$('[data-row="'+a+'"] .bar'),to=$('[data-row="'+b+'"] .bar')
+if(!from||!to)continue
+let r=from.getBoundingClientRect(),q=to.getBoundingClientRect(),x=r.right-t.left,y=r.top+12-t.top,u=q.left-t.left,v=q.top+12-t.top
+if(u-x<12)continue
+paths+='<path d="M'+x+' '+y+'h8V'+v+'H'+u+'" fill="none" stroke="#7186a4" stroke-width="1.5"/><path fill="#7186a4" d="M'+u+' '+v+'l-6 -4v8z"/>'
+}
+table.insertAdjacentHTML('beforeend','<svg class="links" width="100%" height="100%">'+paths+'</svg>')
+}
+window.addEventListener('resize',links)
+function detail(j,w,h){let cap=j==3?120:40;show('<h2>'+(names[j]||'Отдел')+' · Неделя № '+w+'</h2>'+h+' из '+cap+' ч<p>'+(h>cap?'Перегрузка '+(h-cap):'Свободно '+(cap-h))+' ч</p>'+btn('На диаграмму','modal.close();page=3;filter='+(j==3?-1:j)+';closed=[];draw()'))}
+draw()
+</script></html>
+
