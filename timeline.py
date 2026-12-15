@@ -1,6 +1,7 @@
 """Шкала времени с закреплёнными заголовками и названиями строк."""
 
 import re
+from tkinter import messagebox
 import tkinter as tk
 from tkinter import colorchooser
 from tkinter import ttk, font
@@ -333,8 +334,19 @@ class Grid:
             button("⊟ Свернуть", lambda: app.expand(False), 11)
             button("⊞ Развернуть", lambda: app.expand(True), 13)
         else:
-            ttk.Label(bar, text="Загрузка за полную неделю", font=self.bold).pack(
-                side="left"
+            button(
+                "ⓘ Как считается загрузка?",
+                lambda: messagebox.showinfo(
+                    "Недельная загрузка",
+                    "Плановые часы ÷ норма сотрудника за неделю × 100%.\n\n"
+                    "В примере сотруднику назначено 46 ч при норме 40 ч. Загрузка составляет 115%, перегрузка — 6 ч.\n\n"
+                    "Учитываются все задачи без подзадач, включая скрытые фильтрами. Часы полной недели делятся поровну между пятью буднями. За два дня при ставке 20 ч/нед. учитывается 8 ч. Праздники и отпуска не вычитаются.\n\n"
+                    "По отделу сумма часов делится на общую норму. Нажмите на ячейку, чтобы увидеть задачи.",
+                    parent=app,
+                ),
+            )
+            ttk.Label(bar, text="Выберите неделю в строке сотрудника").pack(
+                side="left", padx=8
             )
         ttk.Frame(bar).pack(side="left", fill="x", expand=True)
         button("Сегодня", app.today, 8)
@@ -601,7 +613,11 @@ class Grid:
         span = (last - first).days
         step = 1 if daily else 7
         width = max(
-            c.winfo_width(), span * (28 if daily else (48 if self.load else 29) / 7)
+            c.winfo_width(),
+            span
+            * (
+                28 if daily else ((52 if self.compact else 72) if self.load else 29) / 7
+            ),
         )
         if self.app.scale.get() == PROJECT and not self.load:
             width = max(1, c.winfo_width())
@@ -625,6 +641,7 @@ class Grid:
             font=self.bold,
             fill=NAVY,
         )
+        self.corner.create_text(self.left - 9, 30, text="↔", fill=NAVY, anchor="e")
         today = date.today()
         self.now = (
             ((today - first).days + 0.5) * self.unit if first <= today < last else None

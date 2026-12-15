@@ -1,3 +1,4 @@
+import display_options as ui
 import execution
 import settings
 from version import VERSION
@@ -223,7 +224,7 @@ def weekly(t, w):
     )
 
 
-def load_rows(es, ts, weeks):
+def planned_hours(es, ts, weeks):
     parents = {t[3] for t in ts}
     hours = {e[0]: [0.0] * len(weeks) for e in es}
     totals = [0.0] * len(weeks)
@@ -237,13 +238,40 @@ def load_rows(es, ts, weeks):
             hours[t[2]][j] += h
             totals[j] += h
     for key, name, cap in es:
-        yield name, [load_cell(h / cap * 100) for h in hours[key]]
-    cap = sum(e[2] for e in es)
-    yield "Итого по отделу", [load_cell(h / cap * 100 if cap else 0) for h in totals]
+        yield name, cap, hours[key]
+    yield "Итого по отделу", sum(e[2] for e in es), totals
+
+
+def load_rows(es, ts, weeks):
+    for name, cap, values in planned_hours(es, ts, weeks):
+        yield name, [load_cell(h / cap * 100 if cap else 0) for h in values]
+
+
+def week_details(es, ts, week, employee=None):
+    names = {e[0]: e[1] for e in es}
+    parents = {t[3] for t in ts}
+    projects = {}
+    records = []
+    for t, _ in ordered_tasks(ts):
+        projects[t[0]] = t[1] if t[3] is None else projects[t[3]]
+        if t[0] in parents or (employee is not None and employee != t[2]):
+            continue
+        hours = weekly(t, week)
+        if hours:
+            records.append(
+                (
+                    t[0],
+                    names[t[2]],
+                    projects[t[0]] if t[3] is not None else "—",
+                    t[1],
+                    hours,
+                )
+            )
+    return records
 
 
 class App(tk.Tk):
-    def __init__(self, db):
+    def __init__(self, db, layout_path=None):
         self.db = db
         super().__init__()
         self.title(f"Workload Planner {VERSION}")
@@ -383,6 +411,7 @@ class App(tk.Tk):
             self.delete_template,
             True,
         )
+        self.catalog_view = ui.Catalog(self)
         self.search.trace_add("write", self.filter_catalog)
         self.tt = self.make_table(
             "Задачи",
@@ -437,7 +466,36 @@ class App(tk.Tk):
                 f"Workload Planner V{VERSION}\nБаза данных\n{self.db.execute('PRAGMA database_list').fetchone()[2]}",
             ),
         ).pack(side="right", padx=10)
+        self.layout = ui.Layout(self, layout_path)
+        tk.Button(
+            footer,
+            text="Сбросить вид",
+            bg="#eef2f8",
+            fg=tl.NAVY,
+            relief="flat",
+            command=self.layout.reset,
+        ).pack(side="right")
+        self.load.bind("<Button-1>", self.open_week)
         self.refresh()
+
+    def destroy(self):
+        layout = getattr(self, "layout", None)
+        if layout and layout.path:
+            layout.write(layout.snapshot())
+        super().destroy()
+
+    def open_week(self, event):
+        row = int(self.load.canvasy(event.y) // self.capacity.rh)
+        col = int(self.load.canvasx(event.x) // self.capacity.col_width)
+        es, ts = self.rows
+        if not (0 <= row <= len(es) and 0 <= col < len(self.weeks)):
+            return
+        week = self.weeks[col]
+        key, name, cap = (
+            es[row] if row < len(es) else (None, "Отдел", sum(e[2] for e in es))
+        )
+        records = week_details(es, ts, week, key)
+        ui.week_dialog(self, name, cap, week, records)
 
     def selected(self):
         selection = self.tt.selection()
@@ -753,6 +811,7 @@ class App(tk.Tk):
         weeks = [
             monday + dt.timedelta(days=n) for n in range(0, (last - monday).days, 7)
         ]
+        self.weeks = weeks
         panel = self.capacity
         col = (
             panel.axes(
@@ -760,7 +819,7 @@ class App(tk.Tk):
             )
             * 7
         )
-        for r, (name, values) in enumerate(load_rows(es, ts, weeks)):
+        for r, (name, cap, values) in enumerate(planned_hours(es, ts, weeks)):
             y = r * panel.rh
             panel.labels.create_text(
                 12,
@@ -770,18 +829,31 @@ class App(tk.Tk):
                 font=panel.bold,
                 fill=tl.NAVY,
             )
-            for j, (color, label) in enumerate(values):
+            for j, hours in enumerate(values):
+                color, label = load_cell(hours / cap * 100 if cap else 0)
+                offset = 0 if panel.compact else panel.rh / 5
                 x = j * col
                 self.load.create_rectangle(
                     x, y, x + col, y + panel.rh, fill=color, outline="white"
                 )
                 self.load.create_text(
                     x + col / 2,
-                    y + panel.rh / 2,
-                    text=label,
+                    y + panel.rh / 2 - offset,
+                    text=tl.fit(label, panel.small, col - 3),
                     font=panel.small,
                     fill="white" if color == "#c03939" else tl.NAVY,
                 )
+                if offset:
+                    caption = (
+                        f"{hours:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " ч"
+                    )
+                    self.load.create_text(
+                        x + col / 2,
+                        y + panel.rh / 2 + offset,
+                        text=tl.fit(caption, panel.small, col - 3),
+                        font=panel.small,
+                        fill="white" if color == "#c03939" else tl.NAVY,
+                    )
         panel.complete()
 
     def make_table(self, title, cols, labels, edit, delete, catalog=False):
@@ -835,13 +907,40 @@ class App(tk.Tk):
             ttk.Button(
                 b, text="Предпросмотр проекта", command=self.preview_project
             ).pack(side="right")
-        tree.bind(
-            "<Double-1>",
-            lambda e: edit(int(tree.selection()[0])) if tree.selection() else None,
-        )
+
+        def double(event):
+            region = tree.identify_region(event.x, event.y)
+            if region == "separator":
+                col = tree.identify_column(event.x)
+                ui.fit_column(tree, col)
+                return "break"
+            row = tree.identify_row(event.y)
+            if row and region in ("cell", "tree"):
+                edit(int(row))
+                return "break"
+
+        tree.bind("<Double-1>", double)
         for c, l in zip(cols, labels):
-            tree.heading(c, text=l)
-            tree.column(c, width=230 if c == "name" else 130)
+            tree.heading(c, text=l, anchor="center")
+            width = {
+                "name": 410 if catalog else 240,
+                "category": 146,
+                "duration": 100,
+                "note": 200,
+                "hours": 145,
+            }.get(c, 130)
+            tree.column(
+                c,
+                width=width,
+                stretch=False,
+                minwidth=45,
+                anchor="w" if c in ("name", "note") else "center",
+            )
+        if title == "Задачи":
+            tree.column("#0", stretch=False)
+        horizontal = ttk.Scrollbar(f, orient="horizontal", command=tree.xview)
+        horizontal.pack(side="bottom", fill="x")
+        tree.configure(xscrollcommand=horizontal.set)
         s = ttk.Scrollbar(f, command=tree.yview)
         tree.configure(yscrollcommand=s.set)
         s.pack(side="right", fill="y")
@@ -1052,25 +1151,7 @@ class App(tk.Tk):
         return False
 
     def filter_catalog(self, *args):
-        query = self.search.get().strip().casefold()
-        tree = self.template_table
-        tree.delete(*tree.get_children())
-        for item in self.catalog:
-            if query not in f"{item.category} {item.name}".casefold():
-                continue
-            tree.insert(
-                "",
-                "end",
-                iid=str(item.id),
-                values=(
-                    item.name,
-                    item.category,
-                    f"{item.count} {'нед.' if item.unit==tpl.WEEKS else 'дн.'}",
-                    f"{item.hours:g}".replace(".", ","),
-                    f"{item.total:.2f}".replace(".", ","),
-                    item.note,
-                ),
-            )
+        self.catalog_view.draw()
 
     def edit_template(self, i, preset=None):
         expected = self.catalog
@@ -1647,7 +1728,7 @@ def main():
         with settings.running(ROOT, bool(ticket)):
             (ROOT / "shutdown.request").unlink(missing_ok=True)
             with closing(connect(ROOT / "planner.sqlite3")) as db:
-                app = App(db)
+                app = App(db, settings.LOCAL / "interface.json")
                 settings.watch(app, ROOT)
                 if ticket:
                     app.withdraw()

@@ -10,7 +10,9 @@ def main():
     with TemporaryDirectory() as tmp, closing(
         planner.connect(Path(tmp) / "test.sqlite3")
     ) as db:
-        app = planner.App(db)
+        layout = Path(tmp) / "interface.json"
+        layout.write_text("invalid", encoding="utf-8")
+        app = planner.App(db, layout)
         try:
             db.executescript("""
                 INSERT INTO employees VALUES(1,'Тест',40);
@@ -99,6 +101,16 @@ def main():
                 if isinstance(w, planner.ttk.Button) and w.cget("text") == "Сохранить"
             ).invoke()
             app.update()
+            view = app.catalog_view
+            assert app.template_table.item("1", "image")
+            view.sort_by("total")
+            view.sort_by("total")
+            assert view.reverse
+            for box in view.filters:
+                box.current(1)
+            view.draw()
+            assert app.template_table.get_children() == ("1",)
+            view.clear()
             app.search.set("ПРОЕКТ")
             assert len(app.template_table.get_children()) == 1
             app.search.set("Другой")
@@ -298,9 +310,53 @@ def main():
             app.redraw(True)
             app.update()
             assert app.capacity.header.find_all()
+            app.tabs.select(app.capacity.frame)
+            app.scale.set("Месяц")
+            app.anchor = planner.D(2026, 1, 1)
+            app.redraw(True)
+            app.update()
+            col = app.weeks.index(planner.D(2026, 1, 5))
+            app.load.event_generate(
+                "<Button-1>", x=int((col + 0.5) * app.capacity.col_width), y=8
+            )
+            app.update()
+            form = next(
+                w for w in app.winfo_children() if isinstance(w, planner.tk.Toplevel)
+            )
+            body = form.winfo_children()[0]
+            table = next(
+                w for w in body.winfo_children() if isinstance(w, planner.ttk.Treeview)
+            )
+            assert table.get_children()
+            key = table.selection()[0]
+            button = next(
+                w
+                for frame in body.winfo_children()
+                for w in frame.winfo_children()
+                if isinstance(w, planner.ttk.Button)
+                and w.cget("text") == "На диаграмму"
+            )
+            button.invoke()
+            app.update()
+            assert app.selected() == int(key) and app.tabs.index("current") == 3
+            app.template_table.column("name", width=515)
+            app.layout.resize(app.chart, 380)
+            app.tabs.select(1)
+            app.chart.compare.set(True)
+            app.update()
             assert not errors, errors
         finally:
             app.destroy()
+        again = planner.App(db, layout)
+        try:
+            again.update()
+            assert again.tabs.index("current") == 1
+            assert again.chart.left == 380 and again.chart.compare.get()
+            assert again.template_table.column("name", "width") == 515
+            again.layout.reset()
+            assert again.template_table.column("name", "width") == 410
+        finally:
+            again.destroy()
     print("GUI OK")
 
 
