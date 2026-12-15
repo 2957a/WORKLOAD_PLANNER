@@ -4,19 +4,31 @@ The HTML/CSS layout is kept as the source of truth for the released desktop
 screen so the Windows build and localhost preview use the same visual system.
 """
 from pathlib import Path
+import base64
+import re
 from datetime import date
-import json, re, sqlite3, tempfile
+import math
+import sqlite3
+import templates
+import execution
 import sys
+from contextlib import closing
 
 
 def _data(db_path):
-    db = sqlite3.connect(db_path)
-    employees = db.execute("SELECT id,name,capacity FROM employees ORDER BY name,id").fetchall()
-    tasks = db.execute("SELECT id,name,employee,parent,start,finish,hours FROM tasks ORDER BY id").fetchall()
-    db.close()
+    from planner import connect, snapshot
+
+    with closing(connect(db_path)) as db, db:
+        db.execute("BEGIN")
+        employees, tasks = snapshot(db)
+        catalog = templates.catalog(db)
+        records = execution.read(db)
+        links = db.execute("SELECT predecessor, successor FROM task_links").fetchall() if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_links'"
+        ).fetchone() else []
     names = {row[0]: (i, row[1], row[2]) for i, row in enumerate(employees)}
     origin = date(2026, 12, 1)
-    rows, roots = [], []
+    rows, roots, row_ids = [], [], []
     children = {}
     for t in tasks:
         children.setdefault(t[3], []).append(t)
@@ -26,31 +38,237 @@ def _data(db_path):
         if t[3] is not None:
             continue
         roots.append(len(rows))
+        row_ids.append(t[0])
         group = children.get(t[0], [])
         members = [t] + group
-        rows.append([t[1], names.get(t[2], (0, "", 40))[0], min(offset(x[4]) for x in members), max(offset(x[5]) for x in members), 0])
-        for child in group:
-            rows.append([child[1], names.get(child[2], (0, "", 40))[0], offset(child[4]), offset(child[5]), float(child[6])])
-    return {"names": [e[1] for e in employees], "rows": rows, "roots": roots}
+        rows.append([t[1], names[t[2]][0], min(offset(x[4]) for x in members), max(offset(x[5]) for x in members), 0 if group else t[6]])
+        pending = list(reversed(group))
+        while pending:
+            child = pending.pop()
+            row_ids.append(child[0])
+            descendants = children.get(child[0], [])
+            rows.append([child[1], names[child[2]][0], offset(child[4]), offset(child[5]), 0 if descendants else child[6]])
+            pending.extend(reversed(descendants))
+    return {"names": [e[1] for e in employees], "rows": rows, "roots": roots,
+            "capacities": [e[2] for e in employees],
+            "employees": employees, "tasks": tasks,
+            "row_ids": row_ids, "links": links,
+            "catalog": [dict(item._asdict(), total=item.total) for item in catalog],
+            "execution": {
+                key: {field: value.isoformat() if isinstance(value, date) else value
+                      for field, value in record._asdict().items()}
+                for key, record in records.items()
+            }}
+
+
+class DesktopAPI:
+    def __init__(self, path, ready, version):
+        self._path = path
+        self._ready = ready
+        self._version = version
+
+    def load(self):
+        return _data(self._path)
+
+    def update_requested(self):
+        request = self._path.parent / "shutdown.request"
+        try:
+            request.unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
+    def close_for_update(self):
+        import webview
+
+        webview.windows[0].destroy()
+
+    def save_report(self, filename, content):
+        import webview
+
+        if not re.fullmatch(r"Workload_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.(pdf|xlsx)", filename):
+            raise ValueError("Недопустимое имя файла.")
+        if len(content) > 40_000_000:
+            raise ValueError("Отчёт слишком большой.")
+        payload = base64.b64decode(content, validate=True)
+        pdf = filename.endswith(".pdf")
+        if not payload.startswith(b"%PDF-" if pdf else b"PK\x03\x04"):
+            raise ValueError("Некорректный формат отчёта.")
+        paths = webview.windows[0].create_file_dialog(
+            webview.SAVE_DIALOG, save_filename=filename,
+            file_types=("PDF (*.pdf)",) if pdf else ("Excel (*.xlsx)",),
+        )
+        if not paths:
+            return None
+        path = Path(paths if isinstance(paths, str) else paths[0])
+        path.write_bytes(payload)
+        return path.name
+
+    def save_links(self, successor, predecessors):
+        from planner import connect
+
+        try:
+            with closing(connect(self._path)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("""CREATE TABLE IF NOT EXISTS task_links(
+                    predecessor INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                    successor INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                    PRIMARY KEY(predecessor, successor),
+                    CHECK(predecessor <> successor))""")
+                db.execute("DELETE FROM task_links WHERE successor=?", (successor,))
+                for predecessor in set(predecessors):
+                    cycle = db.execute("""WITH RECURSIVE downstream(id) AS (
+                        SELECT ? UNION
+                        SELECT successor FROM task_links JOIN downstream
+                        ON predecessor=downstream.id
+                    ) SELECT 1 FROM downstream WHERE id=?""", (successor, predecessor)).fetchone()
+                    if cycle:
+                        raise ValueError("Эта связь образует цикл.")
+                    db.execute("INSERT INTO task_links VALUES (?,?)", (predecessor, successor))
+        except ValueError as error:
+            return str(error)
+        except sqlite3.Error:
+            return "Не удалось сохранить зависимости. Обновите список задач."
+        return None
+
+    def save_execution(self, key, fields):
+        from planner import connect
+        from date_picker import display
+
+        try:
+            data = dict(fields)
+            for field in ("start", "finish"):
+                if data[field]:
+                    data[field] = display(date.fromisoformat(data[field]))
+            values = execution.values(data, date.today())
+            with closing(connect(self._path)) as db, db:
+                updated = db.execute(
+                    "UPDATE execution SET started=?,ended=?,progress=?,spent=?,reason=? WHERE task=?",
+                    (*values, key),
+                )
+                if not updated.rowcount:
+                    return "Задача уже удалена."
+        except ValueError as error:
+            return str(error)
+        except sqlite3.Error:
+            return "Не удалось сохранить выполнение."
+        return None
+
+    def save_employee(self, key, name, capacity):
+        from planner import connect, number
+
+        try:
+            capacity = number(capacity)
+            name = name.strip()
+            if not name or not math.isfinite(capacity) or not 0 < capacity <= 168:
+                return "Укажите имя и норму от 0 до 168 часов."
+            with closing(connect(self._path)) as db, db:
+                if key is None:
+                    db.execute("INSERT INTO employees(name,capacity) VALUES (?,?)", (name, capacity))
+                elif not db.execute("UPDATE employees SET name=?,capacity=? WHERE id=?", (name, capacity, key)).rowcount:
+                    return "Сотрудник уже удалён."
+        except (ValueError, sqlite3.Error):
+            return "Не удалось сохранить сотрудника. Проверьте норму и доступ к базе."
+        return None
+
+    def remove_employee(self, key):
+        from planner import connect
+
+        try:
+            with closing(connect(self._path)) as db, db:
+                db.execute("DELETE FROM employees WHERE id=?", (key,))
+        except sqlite3.IntegrityError:
+            return "Перед удалением назначьте задачи сотрудника другому исполнителю."
+        except sqlite3.Error:
+            return "Не удалось удалить сотрудника."
+        return None
+
+    def save_task(self, key, name, employee, parent, start, finish, hours, template_id=None):
+        from planner import connect, number, ordered_tasks, snapshot
+
+        try:
+            start, finish = date.fromisoformat(start), date.fromisoformat(finish)
+            hours = number(hours)
+            name = name.strip()
+            if not name or start > finish or not math.isfinite(hours) or hours < 0:
+                return "Проверьте название, даты и часы."
+            values = (name, employee, parent, start.isoformat(), finish.isoformat(), hours)
+            with closing(connect(self._path)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if key is None:
+                    if template_id is not None:
+                        item = next((item for item in templates.catalog(db) if item.id == template_id), None)
+                        if item is None:
+                            return "Шаблон уже удалён."
+                        start = templates.finish(start, 1)
+                        finish = templates.finish(start, item.days)
+                        values = (item.name, employee, parent, start.isoformat(), finish.isoformat(), item.hours)
+                    task_id = db.execute("INSERT INTO tasks(name,employee,parent,start,finish,hours) VALUES (?,?,?,?,?,?)", values).lastrowid
+                    if template_id is not None:
+                        templates.assign(db, task_id, item)
+                        templates.set_color(db, task_id, item.color)
+                elif not db.execute("UPDATE tasks SET name=?,employee=?,parent=?,start=?,finish=?,hours=? WHERE id=?", (*values, key)).rowcount:
+                    return "Задача уже удалена."
+                ordered_tasks(snapshot(db)[1])
+        except (ValueError, sqlite3.Error):
+            return "Проверьте даты, часы, исполнителя и родительскую задачу."
+        return None
+
+    def save_template(self, key, name, category, count, unit, hours, note, color):
+        from planner import connect, number
+        from timeline import valid_color
+
+        try:
+            templates.workdays(count, unit)
+            hours = number(hours)
+            if not name.strip() or not 0 <= hours <= 1000:
+                return "Проверьте название и норму часов."
+            values = (name.strip(), category.strip(), int(count), unit, hours, note.strip(), valid_color(color))
+            with closing(connect(self._path)) as db, db:
+                if key is None:
+                    db.execute("INSERT INTO task_templates(name,category,amount,unit,hours,note,color) VALUES (?,?,?,?,?,?,?)", values)
+                elif not db.execute("UPDATE task_templates SET name=?,category=?,amount=?,unit=?,hours=?,note=?,color=? WHERE id=?", (*values, key)).rowcount:
+                    return "Шаблон уже удалён."
+        except (ValueError, sqlite3.Error):
+            return "Проверьте длительность, часы и доступ к базе."
+        return None
+
+    def remove_template(self, key):
+        from planner import connect
+
+        try:
+            with closing(connect(self._path)) as db, db:
+                db.execute("DELETE FROM task_templates WHERE id=?", (key,))
+        except sqlite3.Error:
+            return "Не удалось удалить шаблон."
+        return None
+
+    def remove_task(self, key):
+        from planner import connect
+
+        try:
+            with closing(connect(self._path)) as db, db:
+                db.execute("DELETE FROM tasks WHERE id=?", (key,))
+        except sqlite3.Error:
+            return "Не удалось удалить задачу."
+        return None
+
+    def ready(self):
+        if self._ready is not None:
+            temporary = self._ready.with_suffix(".tmp")
+            temporary.write_text(self._version, encoding="utf-8")
+            temporary.replace(self._ready)
+            self._ready = None
 
 
 def start(db_path, ready=None, version=None):
     import webview
 
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "webui"
-    html = (root / "planner.html").read_text(encoding="utf-8")
-    data = _data(db_path)
-    html = html.replace("<script>", "<script>window.__WP_DATA__=" + json.dumps(data, ensure_ascii=False) + ";", 1)
-    html = re.sub(r"const rows=\[.*?const roots=\[0,6,10\]", "const rows=window.__WP_DATA__.rows;const roots=window.__WP_DATA__.roots", html, count=1, flags=re.S)
-    html = re.sub(r"project\('225/60 R18.*?const hoursByDay=new Map\(\)", "const hoursByDay=new Map()", html, count=1, flags=re.S)
-    page = Path(tempfile.gettempdir()) / "WorkloadPlanner" / "planner.html"
-    page.parent.mkdir(parents=True, exist_ok=True)
-    page.write_text(html, encoding="utf-8")
-    if ready and version:
-        ready.write_text(version, encoding="utf-8")
     webview.create_window(
         "Workload Planner",
-        page.as_uri(),
+        str(root / "planner.html"),
+        js_api=DesktopAPI(db_path, ready, version),
         width=1524,
         height=960,
         min_size=(1000, 650),

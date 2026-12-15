@@ -1951,23 +1951,22 @@ def main():
     if args.shutdown:
         settings.shutdown(ROOT)
         return
+    ticket = os.environ.pop("WP_READY", "") if args.updated else ""
+    if args.updated and not re.fullmatch(r"[a-f0-9]{32}", ticket):
+        raise SystemExit(1)
     if not args.native:
         try:
             from web_frontend import start
-            with settings.running(ROOT, bool(args.updated)):
+            with settings.running(ROOT, bool(ticket)):
+                (ROOT / "shutdown.request").unlink(missing_ok=True)
                 db_path = ROOT / "planner.sqlite3"
-                ready = ROOT / ("ready-" + os.environ["WP_READY"]) if os.environ.get("WP_READY") else None
+                ready = ROOT / ("ready-" + ticket) if ticket else None
                 start(db_path, ready, VERSION)
             return
         except (ImportError, OSError):
             if not args.mockup:
                 raise
     try:
-        import re
-
-        ticket = os.environ.pop("WP_READY", "") if args.updated else ""
-        if ticket and not re.fullmatch("[a-f0-9]{32}", ticket):
-            raise SystemExit(1)
         with settings.running(ROOT, bool(ticket)):
             (ROOT / "shutdown.request").unlink(missing_ok=True)
             with closing(connect(ROOT / "planner.sqlite3")) as db:

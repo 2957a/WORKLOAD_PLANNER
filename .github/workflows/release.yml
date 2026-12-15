@@ -46,6 +46,9 @@ jobs:
           sha256sum -c *.sha256
           args=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
+          if [[ "$GITHUB_REF_NAME" == v1.1.0-beta.0.1.0.0.1 ]]; then
+            args+=(--title "V0.1-0.0.1 Beta")
+          fi
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${args[@]}"
           fi
