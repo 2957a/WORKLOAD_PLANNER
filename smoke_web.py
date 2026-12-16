@@ -45,6 +45,7 @@ def verify(path, source):
             "load",
             "ready",
             "save_project_template",
+            "save_line",
             "create_project",
             "save_task",
             "update_requested",
@@ -73,7 +74,7 @@ def verify(path, source):
             finally:
                 server.shutdown()
         p.evaluate(
-            """()=>{window.pywebview={api:{load,ready,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
+            """()=>{window.pywebview={api:{load,ready,save_line,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
         )
         p.wait_for_timeout(450)
         assert not errors, errors
@@ -137,6 +138,10 @@ def verify(path, source):
         assert color.bounding_box()["height"] >= 36
         click("Отмена")
         click("Справочник проектов")
+        click("Линейки продукции")
+        p.fill("[name=title]", "Линейка тест")
+        click("Сохранить")
+        saved()
         click("+ Добавить проект")
         p.fill("[name=title]", "Размер А")
         p.locator(".checklist input").nth(0).check()
@@ -149,10 +154,12 @@ def verify(path, source):
         saved()
         assert api.load()["projects"][-1]["name"] == "Размер Б"
         p.locator("tbody tr").last.get_by_text("Создать проект").click()
+        p.select_option("[name=line]", label="Линейка тест")
         p.fill("[name=title]", "Проект проверки")
         click("Сохранить")
         saved()
         root, *children = api.load()["tasks"][-3:]
+        assert api.load()["assignments"][root[0]]
         assert all(t[3] == root[0] for t in children)
         click("Задачи")
         p.locator("tbody tr").filter(has_text="Проект проверки").first.click()
@@ -180,6 +187,13 @@ def verify(path, source):
         click("Сегодня")
         assert p.evaluate("isoDate(localDay())") == "2027-01-02"
         assert p.locator("th.current").count() == 1
+        assert "Нужно ставок" in p.inner_text("#summary")
+        click("Численность")
+        assert "Линейка тест" in p.inner_text("#staffLines"), p.inner_text("#staffForm")
+        p.locator("#staffForm summary").click()
+        p.fill("[name=routine]", "8")
+        assert "Нет доступных" in p.inner_text("#staffTotal")
+        click("Закрыть")
         assert "Резерв" in p.inner_text("#summary")
         drag()
         # Дробные суммы из отчёта за сентябрь. Синтетические данные только в окне.

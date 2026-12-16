@@ -13,6 +13,7 @@ from datetime import date
 import math
 import sqlite3
 import templates
+import product_lines
 import project_templates as projects
 import catalog_io
 import execution
@@ -28,6 +29,12 @@ def _data(db_path):
     with closing(connect(db_path)) as db, db:
         db.execute("BEGIN")
         projects.ensure(db)
+        product_lines.ensure(db)
+        lines = sorted(
+            db.execute("SELECT id,name FROM product_lines"),
+            key=lambda r: r[1].casefold(),
+        )
+        assignments = dict(db.execute("SELECT project,line FROM project_lines"))
         employees, tasks = snapshot(db)
         from planner import ordered_tasks
 
@@ -87,6 +94,8 @@ def _data(db_path):
             pending.extend(reversed(descendants))
     return {
         "projects": library,
+        "lines": lines,
+        "assignments": assignments,
         "colors": task_colors,
         "sources": sources,
         "names": [e[1] for e in employees],
@@ -188,7 +197,19 @@ class DesktopAPI:
         except sqlite3.Error:
             return "Не удалось записать шаблон. Обновите справочник."
 
-    def create_project(self, name, employee, start, ids, expected, color="#129b85"):
+    def save_line(self, key, name):
+        from planner import connect
+
+        try:
+            with closing(connect(self._path)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                return product_lines.save(db, key, name)
+        except sqlite3.Error:
+            return "Не удалось изменить линейку. Обновите данные."
+
+    def create_project(
+        self, name, employee, start, ids, expected, color="#129b85", line=None
+    ):
         from planner import connect
 
         try:
@@ -205,6 +226,7 @@ class DesktopAPI:
                     db, name, employee, date.fromisoformat(start), ids
                 )
                 templates.set_color(db, key, valid_color(color))
+                product_lines.assign(db, key, line)
                 return {"id": key}
         except ValueError as exc:
             return {"error": str(exc)}
@@ -483,6 +505,10 @@ class DesktopAPI:
                     (*values, key),
                 ).rowcount:
                     return "Задача уже удалена."
+                if parent is not None or (options and "line" in options):
+                    product_lines.assign(
+                        db, task_id, None if parent is not None else options["line"]
+                    )
                 if options:
                     if key is not None and options.get("shift"):
                         old = next(t for t in rows if t[0] == key)

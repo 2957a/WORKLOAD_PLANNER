@@ -246,3 +246,40 @@ dialog input[type="color"]::-webkit-color-swatch {
 #rStatus {
   overflow-wrap: anywhere;
 }
+#summary {
+  flex-wrap: wrap;
+}
+#summary span {
+  min-width: 110px;
+}
+#staffForm summary {
+  cursor: pointer;
+  color: #265cb8;
+  font-weight: 600;
+}
+#staffForm p {
+  color: #465d7c;
+}
+.staffCards {
+  background: #edf4ff;
+  padding: 15px;
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.staffCards b {
+  display: block;
+  font-size: 23px;
+  margin: 4px 0;
+  color: #214e9d;
+}
+.lineGrid {
+  display: grid;
+  grid-template-columns: 2fr repeat(4, auto);
+  gap: 10px 15px;
+  overflow: auto;
+}
+.lineGrid span {
+  overflow-wrap: anywhere;
+}

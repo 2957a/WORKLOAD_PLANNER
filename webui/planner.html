@@ -37,6 +37,7 @@ dialog.report{width:620px;padding:24px 28px}.report h3{font-size:14px;margin:20p
 <link rel="stylesheet" href="planning.css">
 <script src="projects.js"></script>
 <script src="data.js"></script>
+<script src="staffing.js"></script>
 <script src="workload.js"></script>
 <script>
 const $=s=>document.querySelector(s), tabs=['Сотрудники','Справочник задач','Задачи','Диаграмма Ганта','Загрузка','Справочник проектов'], names=[], colors=['#3072dc','#8167cf','#159b91'], scales=['Месяц','Квартал','Полугодие','Год']
@@ -195,6 +196,7 @@ function graph(ticks){
  rolling(view,origin,step,px,buffer*px+(origin-first)/day/step*px,d=>{
   d=ticks[Math.ceil((view.scrollLeft-9)/px)]
   const end=ticks[Math.min(ticks.length-1,Math.floor((view.scrollLeft+view.clientWidth-66)/px))]
+  staffingRange=[+d,+end+(daily()?0:6)*day]
   panel.querySelector('.ghead span').textContent=(daily()?'По дням':'По неделям')+' · '+fmt(d)+' '+d.getUTCFullYear()+' — '+fmt(end)+' '+end.getUTCFullYear()
  })
  keys.forEach((k,j)=>{if(hiddenLines.has(j)){k.setAttribute('aria-pressed','false');$('#curve'+j).style.display='none'}})
@@ -232,6 +234,7 @@ let gantt=page==3,load=page==4,chart=gantt||load,tree=gantt||page==2
 let bar=load?btn('ⓘ Как считается загрузка?', "show('Плановые часы ÷ норма × 100%. Плюс показывает резерв, минус — дефицит. Сводка суммирует их отдельно по людям и периодам. Нажмите на ячейку для детализации.<p></p>')"): [tree?'+ Задача':'+ Добавить',...(gantt?['+ Проект']:[]),gantt?'Изменить':'Редактировать','Удалить'].map(cmd).join('')
 if(tree)bar+=(gantt?'':cmd('+ Проект'))+btn('− Свернуть','closed=roots.filter(hasChildren);draw()','plain')+btn('＋ Развернуть','closed=[];draw()','plain')
 if(page==1)bar+='<input placeholder="Поиск по справочнику" oninput="document.querySelectorAll(\'tbody tr\').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(this.value.toLowerCase()))"><em></em>'+cmd('Создать задачу из шаблона')+btn('Предпросмотр проекта','previewProject()')
+if(tree&&productLibrary.length)bar+='<select aria-label="Линейка продукции" style="max-width:175px" onchange="selectedLine=+this.value;sel=-1;draw()">'+lineOptions(selectedLine,'Все линейки')+'</select>'
 if(page===2)bar+=btn('Сохранить как типовой проект','saveAsProject()')
 if(chart)bar+='<em></em>'+btn('Сегодня','goToday()')+btn('‹','move(-1)')+'<select onchange="setScale(this.selectedIndex-1)">'+options(['День',...scales],daily()?'День':scales[scale])+'</select>'+btn('›','move(1)')+btn('−','zoom(1)')+btn('+','zoom(-1)')
 const span=[1,3,6,12][scale],m=Math.floor(month/span)*span,step=load||scale?7:1
@@ -272,7 +275,7 @@ const cells=(a,t='td')=>a.map(x=>'<'+t+'>'+x+'</'+t+'>').join('')
 const taskMap=new Map(tasks.map(t=>[t[0],t]))
 let body=''
 if(load){
-bar=btn('Отчёт','openReport()','primary')+bar
+bar=btn('Численность','openStaffing()')+btn('Отчёт','openReport()','primary')+bar
 bar='<div class="modes" role="group" aria-label="Вид загрузки">'+['Обычный','Heatmap','Графики'].map((x,i)=>'<button aria-pressed="'+(loadMode===i)+'" onclick="switchLoad('+i+')">'+x+'</button>').join('')+'</div>'+bar
 axis=ticks.map(d=>'<th class="'+(+d<=today&&today<+d+(daily()?1:7)*day?'current':'')+'" style="text-align:center">'+(daily()?['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][d.getUTCDay()]:'№ '+week(d))+'<br>'+d.toLocaleDateString('ru',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'})+'</th>').join('')
 body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+num(capacityFor(j,daily()))+' ч</small></td>'+ticks.map(d=>{
@@ -287,6 +290,7 @@ return start+'background:color-mix(in srgb,'+tone+' '+intensity+'%,white)">'+loa
 }else if(!page)body=names.map((x,i)=>'<tr class="'+(sel==i?'selected':'')+'" onclick="sel='+i+';draw()">'+cells([x,num(employees[i][2])])+'</tr>').join('')
 else if(page===1)body=catalog.map(item=>'<tr class="'+(sel===item.id?'selected':'')+'" onclick="selectTemplate(this,'+item.id+')">'+cells([item.id,escapeText(item.name),colorSample(item.color),escapeText(item.category),item.count+' · '+item.unit,num(item.hours),num(item.total),escapeText(item.note)])+'</tr>').join('')
 else rows.forEach(([name,j,a,b],i)=>{
+if(tree&&selectedLine&&projectLines[rowIds[group(i)]]!==selectedLine)return
 let g=hasChildren(i)
 if(page==1?(g||i>=13):!g&&(group(i)!==i&&closed.includes(group(i))||gantt&&filter>=0&&filter!=j))return
 let title=g?(closed.includes(i)?'▸':'▾')+'　'+name:'　<i style="background:'+colors[j]+'"></i>'+name+(gantt?(compact?'　<small style="display:inline;margin:0">':'<small>')+names[j]+'</small>':'')
@@ -332,7 +336,7 @@ if(gantt){
  table.before(view);view.append(table)
  table.style.width=(218+ticks.length*loadWidth)+'px'
  rolling(view,loadOrigin,daily()?1:7,loadWidth,loadInitial,()=>{
-  if(loadMode===0)updateSummary(view,ticks,loadWidth)
+  updateSummary(view,ticks,loadWidth)
   if(loadMode===1&&$('#personal')&&$('#personal').dataset.year!==year.value){
    $('#personal').dataset.year=year.value
    $('#personal').closest('.scroll').querySelector('strong').textContent='Личная загрузка · '+year.value
@@ -590,6 +594,9 @@ async function refreshDatabase(){
  const collapsed=closed.map(i=>rowIds[i])
  const data=await window.pywebview.api.load()
  if(data.notice)show(escapeText(data.notice))
+ productLibrary=data.lines||[]
+ projectLines=data.assignments||{}
+ if(!productLibrary.some(([id])=>id===selectedLine))selectedLine=0
  projectLibrary=data.projects
  taskSources=data.sources
  taskColors=data.colors

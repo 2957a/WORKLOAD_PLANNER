@@ -22,6 +22,7 @@ jobs:
       - run: python -m pip install pyinstaller==6.16.0 reportlab==4.4.4 pywebview==5.4
       - run: python -m unittest -v
       - run: node webui/report.test.cjs
+      - run: node webui/staffing.test.cjs
       - run: python smoke_gui.py
         timeout-minutes: 3
       - run: python -m PyInstaller --clean --noconfirm WorkloadPlanner.spec

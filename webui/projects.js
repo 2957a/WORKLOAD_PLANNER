@@ -27,6 +27,7 @@ function totals(ids) {
 function libraryPage() {
   $("main").innerHTML =
     "<section>" +
+    btn("Линейки продукции", "manageLines()") +
     btn("+ Добавить проект", "editProject()", "primary") +
     '<span>Шаблоны для создания новых проектов</span></section><div class="workspace"><div class="scroll"><table><thead><tr><th>Название шаблона</th><th>Состав и трудоёмкость</th><th>Действия</th></tr></thead><tbody>' +
     projectLibrary
@@ -150,8 +151,15 @@ let taskSources = {};
 
 function colorSample(color) {
   const hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#2177df";
-  return '<span class="colorSample" style="background-color:' + hex +
-    '" title="' + hex + '" role="img" aria-label="Цвет ' + hex + '"></span>';
+  return (
+    '<span class="colorSample" style="background-color:' +
+    hex +
+    '" title="' +
+    hex +
+    '" role="img" aria-label="Цвет ' +
+    hex +
+    '"></span>'
+  );
 }
 
 function saveAsProject() {
@@ -160,23 +168,27 @@ function saveAsProject() {
     show("<h2>Выберите проект или его задачу</h2>");
     return;
   }
-  const end = roots.find(i => i > first) ?? rows.length;
+  const end = roots.find((i) => i > first) ?? rows.length;
   const ids = new Set();
   const skipped = [];
-  const parents = new Set(tasks.map(t => t[3]));
-  for (let i=first; i<end; i++) {
-    const key=rowIds[i];
+  const parents = new Set(tasks.map((t) => t[3]));
+  for (let i = first; i < end; i++) {
+    const key = rowIds[i];
     if (parents.has(key)) continue;
-    const source=taskSources[key];
-    const t=catalog.find(t => t.id===source);
+    const source = taskSources[key];
+    const t = catalog.find((t) => t.id === source);
     if (!t || ids.has(source)) skipped.push(rows[i][0]);
     else ids.add(source);
   }
-  const root=tasks.find(t=>t[0]===rowIds[first]);
-  editProject({name:root[1],ids:[...ids]});
-  if(skipped.length) {
-    $("#composition").insertAdjacentHTML("beforebegin",
-      '<p>Проверьте состав. Повторные этапы и задачи без действующего норматива не добавлены автоматически — '+skipped.join(", ")+'.</p>');
+  const root = tasks.find((t) => t[0] === rowIds[first]);
+  editProject({ name: root[1], ids: [...ids] });
+  if (skipped.length) {
+    $("#composition").insertAdjacentHTML(
+      "beforebegin",
+      "<p>Проверьте состав. Повторные этапы и задачи без действующего норматива не добавлены автоматически — " +
+        skipped.join(", ") +
+        ".</p>",
+    );
   }
 }
 
@@ -222,6 +234,11 @@ function taskAction(action, template = null, preset = null) {
       ? '<label>Шаблон проекта<select name="preset"></select></label><div id="composition"></div>'
       : adding
         ? '<label>Типовая задача<input name="query" type="search" placeholder="Поиск по №, названию или категории"></label><div id="norms" class="checklist"></div>'
+        : "") +
+      (project || (old && old[3] == null)
+        ? '<label>Линейка продукции<select name="line">' +
+          lineOptions(projectLines[old?.[0]]) +
+          "</select></label>"
         : "") +
       '<label>Название<input name="title" required></label><div class="fields"><label>Исполнитель<select name="owner"></select></label><label>Цвет задачи<input type="color" name="color"></label>' +
       (project
@@ -425,8 +442,10 @@ function taskAction(action, template = null, preset = null) {
         steps,
         catalog,
         f.color.value,
+        +f.line.value || null,
       );
       if (!result.error) {
+        selectedLine = 0;
         page = 3;
         closed = [];
         filter = -1;
@@ -483,7 +502,59 @@ function taskAction(action, template = null, preset = null) {
       b,
       f.hours.value,
       norm?.id ?? null,
-      { expected: tasks, shift, color: f.color.value, template: norm },
+      {
+        expected: tasks,
+        line: +f.line?.value || null,
+        shift,
+        color: f.color.value,
+        template: norm,
+      },
     );
   }
+}
+
+let productLibrary = [],
+  projectLines = {},
+  selectedLine = 0;
+function lineOptions(value, empty = "Без линейки") {
+  return (
+    '<option value="0">' +
+    empty +
+    "</option>" +
+    productLibrary
+      .map(
+        ([id, name]) =>
+          '<option value="' +
+          id +
+          '" ' +
+          (id === value ? "selected" : "") +
+          ">" +
+          escapeText(name) +
+          "</option>",
+      )
+      .join("")
+  );
+}
+function manageLines() {
+  const f = editor(
+    "Линейки продукции",
+    '<label>Линейка<select name="key">' +
+      lineOptions(0, "+ Новая линейка") +
+      '</select></label><label>Название<input name="title" maxlength="100" required></label><button name="removeLine" type="button" hidden>Удалить линейку</button>',
+    () => window.pywebview.api.save_line(+f.key.value || null, f.title.value),
+  );
+  f.key.onchange = () => {
+    f.title.value =
+      productLibrary.find(([id]) => id === +f.key.value)?.[1] || "";
+    f.removeLine.hidden = !+f.key.value;
+  };
+  f.removeLine.onclick = async () => {
+    if (!confirm("Удалить выбранную линейку?")) return;
+    const error = await window.pywebview.api.save_line(+f.key.value, null);
+    if (error) modal.querySelector("[role=status]").textContent = error;
+    else {
+      await refreshDatabase();
+      modal.close();
+    }
+  };
 }

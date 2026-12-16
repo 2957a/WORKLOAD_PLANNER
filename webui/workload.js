@@ -49,11 +49,14 @@ function capacityCell(h, cap, click) {
 }
 function updateSummary(view, ticks, width) {
   const host = $("#summary");
-  if (!host || !showSummary) return;
+
   const from = Math.max(0, Math.floor(view.scrollLeft / width + 0.5));
   const count = Math.max(1, Math.round((view.clientWidth - 218) / width));
   const period = ticks.slice(from, from + count);
   if (!period.length) return;
+  staffingRange = [+period[0], +period.at(-1) + (daily() ? 0 : 6) * day];
+  if (!host || !showSummary) return;
+  let gross = 0;
   let spare = 0,
     excess = 0,
     total = 0;
@@ -61,6 +64,7 @@ function updateSummary(view, ticks, width) {
   for (const d of period) {
     const weekend = daily() && d.getUTCDay() % 6 === 0;
     if (weekend) continue;
+    gross += daily() ? 8 : 40;
     const hours = daily() ? dayHours(d) : weeklyHours(d);
     hours.forEach((h, j) => {
       const cap = capacityFor(j, daily());
@@ -86,6 +90,10 @@ function updateSummary(view, ticks, width) {
     [
       "Загрузка",
       total ? num(((total - spare + excess) * 100) / total) + "%" : "—",
+    ],
+    [
+      "Нужно ставок (40 ч/нед.)",
+      gross ? fteText((total - spare + excess) / gross) : "—",
     ],
     ["Перегружено", overloaded.size],
     ["Резерв", num(spare) + " ч"],

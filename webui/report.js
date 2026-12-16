@@ -39,7 +39,10 @@ function reportData(from,to,ids,mode,only=false){
   if(!planned)continue
   let project=byId.get(parent)
   while(project?.[3]!=null&&byId.has(project[3]))project=byId.get(project[3])
-  taskRows.push([project?.[1]??'Без проекта',name,ownerById.get(owner),planned])
+  const root=project?.[0]??id
+  const line=typeof projectLines==='undefined'?null:productLibrary.find(l=>l[0]===projectLines[root])
+  const title=project?.[1]??(line?name:'Без проекта')
+  taskRows.push([line?line[1]+' / '+title:title,name,ownerById.get(owner),planned])
  }
  const buckets=new Map()
  if(mode)for(const t of dates){

@@ -28,6 +28,37 @@ class Projects(unittest.TestCase):
             "Размер", 1, "2027-01-02", [1, 3], self.data["catalog"]
         )
 
+    def test_product_lines(self):
+        self.assertIsNone(self.api.save_line(None, "Зима"))
+        self.assertTrue(self.api.save_line(None, "зима"))
+        line = self.api.load()["lines"][0][0]
+        root = self.api.create_project(
+            "Размер", 1, "2027-01-02", [1], self.data["catalog"], line=line
+        )["id"]
+        self.assertTrue(self.api.save_line(line, None))
+        self.assertIsNone(self.api.save_line(line, "Лето"))
+        data = self.api.load()
+        self.assertEqual(data["assignments"], {root: line})
+        self.assertEqual(data["lines"][0][1], "Лето")
+        self.assertIn(
+            "error",
+            self.api.create_project(
+                "Размер", 1, "2027-01-02", [1], self.data["catalog"], line=999
+            ),
+        )
+        self.assertEqual(self.api.load()["tasks"], data["tasks"])
+        self.assertIsNone(
+            self.api.save_task(
+                *data["tasks"][0][:6], str(data["tasks"][0][6]),
+                options={
+                    "expected": [list(t) for t in data["tasks"]],
+                    "line": None,
+                    "color": "#2177df",
+                }
+            )
+        )
+        self.assertIsNone(self.api.save_line(line, None))
+
     def test_roundtrip(self):
         self.assertEqual(self.data["projects"][0]["ids"], [1, 2, 3])
         self.assertIsNone(self.api.save_project_template(None, "Комплект", [1, 3]))
