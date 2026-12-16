@@ -216,7 +216,7 @@ function graph(ticks){
  const mark=$('#point'+j),off=keys[j].getAttribute('aria-pressed')==='false'
  const pct=loadPercent(hours,j,daily())
  mark.style.display=off?'none':'';mark.setAttribute('cy',y(pct))
- if(!off)tip.innerHTML+='<p><span style="color:'+colors[j]+'">●</span> '+names[j]+'<b style="float:right">'+Math.round(pct)+'% · '+hours.toLocaleString('ru')+' ч</b></p>'
+ if(!off)tip.innerHTML+='<p><span style="color:'+colors[j]+'">●</span> '+names[j]+'<b style="float:right">'+Math.round(pct)+'% · '+num(hours)+' ч</b></p>'
  })
  }
  plot.onpointerleave=()=>{tip.hidden=true;guide.setAttribute('visibility','hidden')}
@@ -275,7 +275,7 @@ if(load){
 bar=btn('Отчёт','openReport()','primary')+bar
 bar='<div class="modes" role="group" aria-label="Вид загрузки">'+['Обычный','Heatmap','Графики'].map((x,i)=>'<button aria-pressed="'+(loadMode===i)+'" onclick="switchLoad('+i+')">'+x+'</button>').join('')+'</div>'+bar
 axis=ticks.map(d=>'<th class="'+(+d<=today&&today<+d+(daily()?1:7)*day?'current':'')+'" style="text-align:center">'+(daily()?['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][d.getUTCDay()]:'№ '+week(d))+'<br>'+d.toLocaleDateString('ru',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'})+'</th>').join('')
-body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+capacityFor(j,daily())+' ч</small></td>'+ticks.map(d=>{
+body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+num(capacityFor(j,daily()))+' ч</small></td>'+ticks.map(d=>{
 const w=week(d),a=daily()?dayHours(d):weeklyHours(d),h=j===names.length?a.reduce((x,y)=>x+y,0):a[j],p=loadPercent(h,j,daily())
 const tone=p>100?'#db5649':p>80?'#df9f24':'#22a285'
 const click=' onclick="detail('+j+','+Number(d)+','+h+')" title="'+name+' · '+(daily()?d.toLocaleDateString('ru',{timeZone:'UTC'}):'№ '+w)+' · '+num(h)+' ч · '+loadLabel(p)+'"'
@@ -284,8 +284,8 @@ const hours='<small>'+num(h)+' ч</small>'
 if(loadMode===0)return capacityCell(h,daily()&&d.getUTCDay()%6===0?0:capacityFor(j,daily()),click)
 const intensity=p>100?20+(p-100)*.8:p>80?22+(p-80):10+p*.32
 return start+'background:color-mix(in srgb,'+tone+' '+intensity+'%,white)">'+loadLabel(p)+hours+'</td>'}).join('')+'</tr>').join('')
-}else if(!page)body=names.map((x,i)=>'<tr class="'+(sel==i?'selected':'')+'" onclick="sel='+i+';draw()">'+cells([x,employees[i][2]])+'</tr>').join('')
-else if(page===1)body=catalog.map(item=>'<tr class="'+(sel===item.id?'selected':'')+'" onclick="selectTemplate(this,'+item.id+')">'+cells([item.id,escapeText(item.name),colorSample(item.color),escapeText(item.category),item.count+' · '+item.unit,item.hours,item.total,escapeText(item.note)])+'</tr>').join('')
+}else if(!page)body=names.map((x,i)=>'<tr class="'+(sel==i?'selected':'')+'" onclick="sel='+i+';draw()">'+cells([x,num(employees[i][2])])+'</tr>').join('')
+else if(page===1)body=catalog.map(item=>'<tr class="'+(sel===item.id?'selected':'')+'" onclick="selectTemplate(this,'+item.id+')">'+cells([item.id,escapeText(item.name),colorSample(item.color),escapeText(item.category),item.count+' · '+item.unit,num(item.hours),num(item.total),escapeText(item.note)])+'</tr>').join('')
 else rows.forEach(([name,j,a,b],i)=>{
 let g=hasChildren(i)
 if(page==1?(g||i>=13):!g&&(group(i)!==i&&closed.includes(group(i))||gantt&&filter>=0&&filter!=j))return
@@ -304,7 +304,7 @@ const outside=parent&&!compare?rect(a,Math.min(b,asOffset(parent[4])-1),stripe)+
 const icon='<svg viewBox="0 0 20 20" fill="'+(g?'#16a58c':'#719ce9')+'">'+(g?'<path d="M1 4h7l2 2h9v11H1z"/>':'<path d="M4 2h8l4 4v12H4z"/><path stroke="white" d="M7 9h6M7 12h6"/>')+'</svg>'
 title='<div class=gridname><span>'+(g?(closed.includes(i)?'▸':'▾'):'　　')+icon+name+(!g&&!compact?'<small>'+names[j]+'</small>':'')+'</span><span style="text-align:center">'+fmtTask(a).slice(0,6)+fmtTask(a).slice(-2)+'</span>'+ (b-a+1)+'</div>'
 content='<td class=name>'+title+'</td><td class=track data-row="'+i+'" title="'+name+' · '+fmtTask(a)+'–'+fmtTask(b)+(g?'':' · '+pct+'%')+'" style="--w:'+100/n+'%">'+shade+(g?rect(a,b,taskColors[rowIds[i]]||'#129b85',name.split(' ·')[0]):compare&&actual?rect(asOffset(actual.baseline),asOffset(actual.deadline),'#c7dcff','','height:7px;top:29%')+(startActual!==null?rect(startActual,finishActual,actual.finish?'#16836b':'#3072dc','','height:11px;top:66%'):''):rect(a,b,'linear-gradient(90deg,#3068ce '+pct+'%,'+(taskColors[rowIds[i]]||'#699af0')+' '+pct+'%)',scale?'':pct+'%'))+outside+line(false)+'</td>'
-}else content=cells(page==1?[i,name,'Проектирование',5+' дн.',40,40,'—']:[title,names[j],group(i)===i?'—':rows[group(i)][0].split(' ·')[0],fmtTask(a),fmtTask(b),g?'—':rows[i][4]])
+}else content=cells(page==1?[i,name,'Проектирование',5+' дн.',40,40,'—']:[title,names[j],group(i)===i?'—':rows[group(i)][0].split(' ·')[0],fmtTask(a),fmtTask(b),g?'—':num(rows[i][4])])
 body+='<tr class="'+(sel==i?'selected':g?'group':'')+'" onclick="pick('+i+')">'+content+'</tr>'
 })
 let side=''

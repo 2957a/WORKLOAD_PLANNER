@@ -1,6 +1,8 @@
 const iso=d=>new Date(d).toISOString().slice(0,10)
 const ru=d=>iso(d).split('-').reverse().join('.')
-const num=n=>n.toLocaleString('ru',{maximumFractionDigits:1})
+const displayNumber=new Intl.NumberFormat('ru',{maximumFractionDigits:1})
+const num=n=>displayNumber.format(n)
+const hoursText=n=>num(n)+' ч'
 const percent=v=>num(v*100)+'%'
 const modeNames=['Сводка','По дням','По неделям','По месяцам']
 const note='Норма берётся из карточки сотрудника. Перегрузка и резерв суммируются отдельно по рабочим дням.'
@@ -96,7 +98,7 @@ async function makePDF(r,PDF,font){
   y+=20
  }
  head()
- const metrics=[['План',r.total[0]+' ч'],['Загрузка',percent(r.total[2])],['Сверх нормы',r.total[3]+' ч'],['Резерв',r.total[4]+' ч']]
+ const metrics=[['План',hoursText(r.total[0])],['Загрузка',percent(r.total[2])],['Сверх нормы',hoursText(r.total[3])],['Резерв',hoursText(r.total[4])]]
  metrics.forEach(([label,v],i)=>{const x=36+i*193;rect(x,y,186,56,soft);txt(label,x+12,y+17,9,muted);txt(v,x+12,y+42,17,i===2&&r.total[3]?red:ink)})
  y+=76;table('Сводка',[...r.summary,['Итого',...r.total]])
  if(r.mode)table('Детализация',r.detail,true)
@@ -125,6 +127,7 @@ async function makeExcel(r,Excel){
   style(sh.addRow(headers),ink,'#FFFFFF',true,10)
   function add(v,i,total=false){
    const row=sh.addRow(v);style(row,total?soft:i%2?'#F6F8FB':'#FFFFFF',ink,total)
+   row.eachCell(cell=>{if(typeof cell.value==='number')cell.numFmt=Number.isInteger(cell.value)?'#,##0':'#,##0.0'})
    if(taskTable)return
    row.getCell(headers.length-2).numFmt='0.0%'
    const over=row.getCell(headers.length-1)
@@ -163,7 +166,7 @@ function openReport(){
   try{
    const r=reportData(opts.from,opts.to,opts.ids,mode,opts.only)
    lastReport=opts
-   $('#rSummary').innerHTML=['План','Норма','Загрузка','Сверх нормы','Резерв'].map((l,i)=>'<div><small>'+l+'</small><strong>'+(i===2?percent(r.total[i]):r.total[i]+' ч')+'</strong></div>').join('')
+   $('#rSummary').innerHTML=['План','Норма','Загрузка','Сверх нормы','Резерв'].map((l,i)=>'<div><small>'+l+'</small><strong>'+(i===2?percent(r.total[i]):hoursText(r.total[i]))+'</strong></div>').join('')
    buttons.forEach(b=>b.disabled=false)
    return r
   }catch(e){$('#rSummary').textContent=e.message;buttons.forEach(b=>b.disabled=true)}

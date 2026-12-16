@@ -178,7 +178,7 @@ function formatContributionLabel(contribution: GithubContributionCell): string {
     month: "short",
     day: "numeric",
   }).format(dateFromISO(contribution.date) ?? new Date());
-  return `${date} · ${contribution.count.toLocaleString("ru")} ч · ${Math.round(contribution.count*12.5)}%`;
+  return `${date} · ${contribution.count.toLocaleString("ru",{maximumFractionDigits:1})} ч · ${Math.round(contribution.count*12.5)}%`;
 }
 
 function getCellDelay(

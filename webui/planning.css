@@ -224,3 +224,25 @@ dialog input[type="color"]::-webkit-color-swatch {
   border: 1px solid #192f5033;
   border-radius: 5px;
 }
+
+/* Сводка отчёта переносит целые показатели на следующую строку. */
+.report .rline,
+#rSummary {
+  flex-wrap: wrap;
+}
+.report input[type="checkbox"] {
+  width: auto;
+  flex: none;
+}
+.report .rline label,
+#rSummary > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#rSummary strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#rStatus {
+  overflow-wrap: anywhere;
+}

@@ -33,7 +33,7 @@ def verify(path, source):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
         p = browser.new_page(
-            viewport={"width": 1440, "height": 920}, timezone_id="Asia/Yekaterinburg"
+            viewport={"width": 1440, "height": 920}, locale="ru-RU", timezone_id="Asia/Yekaterinburg"
         )
         p.set_default_timeout(3000)
         errors = []
@@ -182,6 +182,24 @@ def verify(path, source):
         assert p.locator("th.current").count() == 1
         assert "Резерв" in p.inner_text("#summary")
         drag()
+        # Дробные суммы из отчёта за сентябрь. Синтетические данные только в окне.
+        p.evaluate("""() => {
+            names.splice(0,names.length,'Тестер 1','Тестер 2','Тестер 3')
+            employees=names.map((n,i)=>[i+1,n,40])
+            hoursByDay.clear()
+            for(let d=1;d<=30;d++) {
+              const t=Date.UTC(2026,8,d)
+              if(new Date(t).getUTCDay()%6)hoursByDay.set(t,[d<=29?13.6:0,d<=28?5.16:0,0])
+            }
+            month=8;scale=0
+        }""")
+        click("Отчёт")
+        assert p.locator("#rSummary strong").all_text_contents() == [
+            "388,8 ч", "528 ч", "73,6%", "117,6 ч", "256,8 ч"
+        ]
+        assert p.locator("dialog").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        p.locator("#reportForm button[aria-label]").click()
+        p.evaluate("refreshDatabase()")
         click("Heatmap")
         drag()
         click("Графики")
