@@ -121,6 +121,18 @@ def verify(path, source):
             p.wait_for_timeout(60)
             assert p.eval_on_selector(".pan", "e=>e.scrollLeft") < after
 
+        assert "Сохранить как" not in p.inner_text("section")
+        assert p.locator("nav button").all_text_contents()[1:3] == [
+            "Справочник задач", "Справочник проектов"
+        ]
+        click("Справочник задач")
+        assert p.locator("th").all_text_contents()[2:4] == ["Цвет", "Категория"]
+        p.locator(".colorSample").first.click()
+        click("Редактировать")
+        color = p.locator('dialog input[type="color"]')
+        assert color.input_value() == api.load()["catalog"][0]["color"].lower()
+        assert color.bounding_box()["height"] >= 36
+        click("Отмена")
         click("Справочник проектов")
         click("+ Добавить проект")
         p.fill("[name=title]", "Размер А")
@@ -139,6 +151,14 @@ def verify(path, source):
         saved()
         root, *children = api.load()["tasks"][-3:]
         assert all(t[3] == root[0] for t in children)
+        click("Задачи")
+        p.locator("tbody tr").filter(has_text="Проект проверки").first.click()
+        click("Сохранить как типовой проект")
+        assert p.locator(".checklist input:checked").count() == 2
+        click("Сохранить")
+        saved()
+        assert api.load()["projects"][-1]["name"] == "Проект проверки"
+        click("Диаграмма Ганта")
         click("Сегодня")
         assert p.inner_text(".axis .today b") == p.evaluate(
             "new Date().toLocaleDateString('ru',{day:'numeric',month:'numeric'})"
@@ -147,6 +167,7 @@ def verify(path, source):
         click("+ Задача")
         p.locator("#norms button").nth(1).click()
         p.select_option("[name=root]", str(root[0]))
+        assert color.bounding_box()["height"] >= 36
         p.fill("[name=count]", "2")
         p.fill("[name=hours]", "17,5")
         click("Сохранить")

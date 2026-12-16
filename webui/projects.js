@@ -146,9 +146,43 @@ function checklist(host, ids, change) {
   update();
   return read;
 }
+let taskSources = {};
+
+function colorSample(color) {
+  const hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#2177df";
+  return '<span class="colorSample" style="background-color:' + hex +
+    '" title="' + hex + '" role="img" aria-label="Цвет ' + hex + '"></span>';
+}
+
+function saveAsProject() {
+  const first = group(sel);
+  if (first === undefined || !rows[sel]) {
+    show("<h2>Выберите проект или его задачу</h2>");
+    return;
+  }
+  const end = roots.find(i => i > first) ?? rows.length;
+  const ids = new Set();
+  const skipped = [];
+  const parents = new Set(tasks.map(t => t[3]));
+  for (let i=first; i<end; i++) {
+    const key=rowIds[i];
+    if (parents.has(key)) continue;
+    const source=taskSources[key];
+    const t=catalog.find(t => t.id===source);
+    if (!t || ids.has(source)) skipped.push(rows[i][0]);
+    else ids.add(source);
+  }
+  const root=tasks.find(t=>t[0]===rowIds[first]);
+  editProject({name:root[1],ids:[...ids]});
+  if(skipped.length) {
+    $("#composition").insertAdjacentHTML("beforebegin",
+      '<p>Проверьте состав. Повторные этапы и задачи без действующего норматива не добавлены автоматически — '+skipped.join(", ")+'.</p>');
+  }
+}
+
 function editProject(p) {
   const f = editor(
-    p ? "Изменить шаблон" : "Добавить проект в справочник",
+    p?.id ? "Изменить шаблон" : "Добавить проект в справочник",
     '<label>Название шаблона<input name="title" required maxlength="200"></label><div id="composition"></div>',
     () =>
       window.pywebview.api.save_project_template(

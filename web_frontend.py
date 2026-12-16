@@ -31,6 +31,7 @@ def _data(db_path):
         from planner import ordered_tasks
 
         ordered_tasks(tasks)
+        sources = dict(db.execute("SELECT task, source_id FROM task_norms"))
         task_colors = dict(db.execute("SELECT * FROM task_colors"))
         catalog = templates.catalog(db)
         records = execution.read(db)
@@ -86,6 +87,7 @@ def _data(db_path):
     return {
         "projects": library,
         "colors": task_colors,
+        "sources": sources,
         "names": [e[1] for e in employees],
         "rows": rows,
         "roots": roots,
