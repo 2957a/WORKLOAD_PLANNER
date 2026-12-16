@@ -1,0 +1,5 @@
+@tailwind utilities;
+#personal button{padding:0;border:0;background:transparent}
+#personal button:hover,#personal button:focus-visible{outline:2px solid #2360c9}
+#personal [role=tooltip]{background:#192f50;color:white}
+#personal [role=row]{gap:3px!important}

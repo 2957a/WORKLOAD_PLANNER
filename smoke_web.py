@@ -1,0 +1,172 @@
+"""Проверка HTML с реальным DesktopAPI на временной SQLite. Требует Playwright и Chromium."""
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import shutil
+import sys
+from playwright.sync_api import sync_playwright
+from web_frontend import DesktopAPI
+from version import VERSION
+
+
+def verify(path, source):
+    if source:
+        shutil.copyfile(source, path)
+    api = DesktopAPI(path, None, VERSION)
+    assert api.save_employee(None, "Инженер Тест", "40") is None
+    if not api.load()["catalog"]:
+        for i in range(1, 5):
+            assert (
+                api.save_template(
+                    None,
+                    "Этап " + str(i),
+                    "Общие",
+                    "2",
+                    "Рабочие дни",
+                    "30",
+                    "",
+                    "#2177df",
+                )
+                is None
+            )
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        p = browser.new_page(
+            viewport={"width": 1440, "height": 920}, timezone_id="Asia/Yekaterinburg"
+        )
+        p.set_default_timeout(3000)
+        errors = []
+        p.clock.set_fixed_time("2027-01-01T22:00:00Z")
+        p.on("pageerror", lambda e: errors.append(str(e)))
+        p.on("console", lambda msg: print(msg.text) if msg.type == "error" else None)
+        p.on("dialog", lambda dialog: dialog.accept())
+        for name in [
+            "load",
+            "ready",
+            "save_project_template",
+            "create_project",
+            "save_task",
+            "update_requested",
+        ]:
+            p.expose_function(
+                name,
+                (
+                    (lambda: json.loads(json.dumps(api.load())))
+                    if name == "load"
+                    else getattr(api, name)
+                ),
+            )
+        from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+        from threading import Thread
+        from functools import partial
+
+        with ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            partial(
+                SimpleHTTPRequestHandler, directory=str(Path(__file__).parent / "webui")
+            ),
+        ) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                p.goto("http://127.0.0.1:%s/planner.html" % server.server_port)
+            finally:
+                server.shutdown()
+        p.evaluate(
+            """()=>{window.pywebview={api:{load,ready,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
+        )
+        p.wait_for_timeout(450)
+        assert not errors, errors
+        assert VERSION in p.inner_text("footer")
+
+        def click(t):
+            p.get_by_role("button", name=t, exact=True).first.click()
+
+        def saved():
+            p.wait_for_timeout(450)
+            assert not p.locator("dialog").is_visible(), (
+                p.inner_text("dialog [role=status]"),
+                errors,
+            )
+
+        def drag():
+            box = p.locator(".pan").bounding_box()
+            x = box["x"] + box["width"] * 0.78
+            y = box["y"] + min(94, box["height"] * 0.5)
+            before = p.eval_on_selector(".pan", "e=>e.scrollLeft")
+            p.mouse.move(x, y)
+            p.mouse.down()
+            p.mouse.move(x - 125, y, steps=8)
+            p.mouse.up()
+            p.wait_for_timeout(80)
+            after = p.eval_on_selector(".pan", "e=>e.scrollLeft")
+            assert after > before + 100, (before, after, errors)
+            slider = p.locator("#timeRange")
+            box = slider.bounding_box()
+            fraction = p.eval_on_selector("#timeRange", "e=>e.value/e.max")
+            p.mouse.move(
+                box["x"] + 8 + fraction * (box["width"] - 16),
+                box["y"] + box["height"] / 2,
+            )
+            p.mouse.down()
+            p.mouse.move(
+                box["x"] + box["width"] * (fraction - 0.06),
+                box["y"] + box["height"] / 2,
+                steps=6,
+            )
+            p.mouse.up()
+            assert p.eval_on_selector(".pan", "e=>e.scrollLeft") < after - 10
+            slider.focus()
+            slider.press("ArrowLeft")
+            p.wait_for_timeout(60)
+            assert p.eval_on_selector(".pan", "e=>e.scrollLeft") < after
+
+        click("Справочник проектов")
+        click("+ Добавить проект")
+        p.fill("[name=title]", "Размер А")
+        p.locator(".checklist input").nth(0).check()
+        p.locator(".checklist input").nth(2).check()
+        click("Сохранить")
+        saved()
+        p.locator("tbody tr").last.get_by_text("Изменить").click()
+        p.fill("[name=title]", "Размер Б")
+        click("Сохранить")
+        saved()
+        assert api.load()["projects"][-1]["name"] == "Размер Б"
+        p.locator("tbody tr").last.get_by_text("Создать проект").click()
+        p.fill("[name=title]", "Проект проверки")
+        click("Сохранить")
+        saved()
+        root, *children = api.load()["tasks"][-3:]
+        assert all(t[3] == root[0] for t in children)
+        click("Сегодня")
+        assert p.inner_text(".axis .today b") == p.evaluate(
+            "new Date().toLocaleDateString('ru',{day:'numeric',month:'numeric'})"
+        )
+        drag()
+        click("+ Задача")
+        p.locator("#norms button").nth(1).click()
+        p.select_option("[name=root]", str(root[0]))
+        p.fill("[name=count]", "2")
+        p.fill("[name=hours]", "17,5")
+        click("Сохранить")
+        saved()
+        assert api.load()["tasks"][-1][6] == 17.5
+        click("Загрузка")
+        click("Сегодня")
+        assert p.evaluate("isoDate(localDay())") == "2027-01-02"
+        assert p.locator("th.current").count() == 1
+        assert "Резерв" in p.inner_text("#summary")
+        drag()
+        click("Heatmap")
+        drag()
+        click("Графики")
+        drag()
+        assert not errors, errors
+        browser.close()
+        print("Web UI OK")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as tmp:
+        verify(Path(tmp) / "test.sqlite3", sys.argv[1] if len(sys.argv) > 1 else None)

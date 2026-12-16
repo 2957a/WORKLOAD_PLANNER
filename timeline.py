@@ -8,15 +8,15 @@ from tkinter import ttk, font
 from datetime import date, timedelta
 from date_picker import MONTHS, display
 
-NAVY = "#192536"
-GOLD = "#ffc328"
-LINE = "#d8e0ea"
-GROUP = "#273c58"
+NAVY = "#192f50"
+GOLD = "#2865d4"
+LINE = "#e4eaf3"
+GROUP = "#159b85"
 from templates import DEFAULT_COLOR as BLUE
 
 ORANGE = "#f28718"
 RED = "#d93638"
-SCALES = {"Месяц": 1, "Квартал": 3, "Полугодие": 6, "Год": 12}
+SCALES = {"День": 0, "Месяц": 1, "Квартал": 3, "Полугодие": 6, "Год": 12}
 PROJECT = "Весь проект"
 DAY = timedelta(days=1)
 
@@ -151,6 +151,8 @@ def shift(d, n):
 
 def period(anchor, scale):
     n = SCALES[scale]
+    if n == 0:
+        return anchor - timedelta(days=7), anchor + timedelta(days=8)
     if n == 12:
         return date.fromisocalendar(anchor.year, 1, 1), date.fromisocalendar(
             anchor.year + 1, 1, 1
@@ -334,6 +336,15 @@ class Grid:
             button("⊟ Свернуть", lambda: app.expand(False), 11)
             button("⊞ Развернуть", lambda: app.expand(True), 13)
         else:
+            self.mode = tk.StringVar(value="Обычный")
+            for mode in ("Обычный", "Heatmap", "Графики"):
+                ttk.Radiobutton(
+                    bar, text=mode, value=mode, variable=self.mode,
+                    command=lambda: app.set_load_mode(self.mode.get()),
+                    style="Mode.TRadiobutton",
+                ).pack(side="left", padx=2)
+            ttk.Button(bar, text="Личная загрузка", command=app.personal_heatmap).pack(side="left", padx=6)
+            ttk.Button(bar, text="Отчёт", command=app.load_report).pack(side="left", padx=2)
             button(
                 "ⓘ Как считается загрузка?",
                 lambda: messagebox.showinfo(
@@ -462,6 +473,7 @@ class Grid:
         self.labels = canvas(1, 0)
         self.body = canvas(1, 1)
         self.body.bind("<Configure>", lambda e: app.queue_draw())
+        self._pan = None
         self.sx = ttk.Scrollbar(box, orient="horizontal", command=self.body.xview)
         self.sy = ttk.Scrollbar(box, command=self.body.yview)
         self.sx.grid(row=2, column=1, sticky="ew")
@@ -477,8 +489,47 @@ class Grid:
             w.bind("<Button-5>", self.wheel)
             if not load:
                 w.bind("<Button-3>", app.task_menu)
-                w.bind("<Button-1>", self.select)
+                w.bind("<ButtonRelease-1>", self.pan_end)
                 w.bind("<Double-1>", self.edit)
+            else:
+                w.bind("<ButtonRelease-1>", self.pan_end)
+            w.bind("<ButtonPress-1>", self.pan_start)
+            w.bind("<B1-Motion>", self.pan_move)
+
+    def pan_start(self, event):
+        self._pan = (event.widget, event.x_root, event.y_root,
+                     self.body.xview()[0], self.body.yview()[0])
+        self._dragged = False
+
+    def pan_move(self, event):
+        if self._pan is None:
+            return
+        _, start_x, start_y, start_h, start_v = self._pan
+        dx, dy = event.x_root - start_x, event.y_root - start_y
+        if not self._dragged and abs(dx) + abs(dy) < 5:
+            return
+        self._dragged = True
+        if event.widget == self.body:
+            width = max(1, self.total_width)
+            self.body.xview_moveto(max(0, start_h - dx / width))
+        height = max(1, self.total_height)
+        self.body.yview_moveto(max(0, start_v - dy / height))
+
+    def pan_end(self, event):
+        if self._pan is None:
+            if self.load and event.widget == self.body:
+                self.app.open_week(event)
+            elif not self.load:
+                self.select(event)
+            return
+        self.pan_move(event)
+        was_dragged = self._dragged
+        self._pan = None
+        if not was_dragged:
+            if self.load and event.widget == self.body:
+                self.app.open_week(event)
+            elif not self.load:
+                self.select(event)
 
     def clear_hover(self, event=None):
         for canvas in (self.body, self.header, self.labels):

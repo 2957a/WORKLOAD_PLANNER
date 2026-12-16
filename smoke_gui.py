@@ -33,7 +33,7 @@ def main():
             ]
             assert labels.count("60%") == 2
             app.chart.compare.set(True)
-            app.chart.labels.event_generate("<Button-1>", x=75, y=10)
+            app.chart.labels.event_generate("<ButtonRelease-1>", x=75, y=10)
             app.update()
             assert app.chart.card.winfo_ismapped()
             app.chart.action.invoke()
@@ -336,7 +336,7 @@ def main():
             app.update()
             col = app.weeks.index(planner.D(2026, 1, 5))
             app.load.event_generate(
-                "<Button-1>", x=int((col + 0.5) * app.capacity.col_width), y=8
+                "<ButtonRelease-1>", x=int((col + 0.5) * app.capacity.col_width), y=8
             )
             app.update()
             form = next(

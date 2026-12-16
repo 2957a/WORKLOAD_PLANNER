@@ -1,0 +1,204 @@
+#build {
+  font-size: 12px;
+  color: #516785;
+  white-space: nowrap;
+  margin-left: 10px;
+}
+dialog.editor {
+  width: min(720px, 94vw);
+  max-height: 92vh;
+}
+.editor h2 {
+  margin: 0 0 15px;
+}
+.editor label {
+  display: block;
+  color: #445976;
+  font-weight: 600;
+}
+.editor input,
+.editor select {
+  width: 100%;
+  margin: 5px 0 10px;
+  height: 36px;
+  padding: 6px 10px;
+}
+.editor .fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+}
+.editor [disabled] {
+  background: #eef3f8;
+}
+.editor .actions,
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.editor .actions {
+  position: sticky;
+  bottom: -26px;
+  padding: 8px 0 14px;
+  background: white;
+}
+.tools button {
+  white-space: nowrap;
+}
+.checklist {
+  overflow: auto;
+  max-height: 32vh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.checklist label:not([hidden]) {
+  display: grid;
+  grid-template-columns: 20px 24px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.checklist label:has(:checked),
+.checklist button.on {
+  background: #e8f2ff;
+  color: #1854a2;
+}
+.checklist label small {
+  display: block;
+  font-weight: 400;
+}
+.checklist input {
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+#norms {
+  max-height: 120px;
+  margin-bottom: 8px;
+}
+#norms button {
+  margin: 0;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.editor [role="status"] {
+  color: #a63630;
+}
+.editor .total,
+#estimate {
+  color: #295d9b;
+  font-weight: 600;
+}
+.pan {
+  scrollbar-width: auto;
+  scrollbar-color: #8199bb #edf2f8;
+}
+#loadPan {
+  max-height: 100%;
+  overflow: auto;
+}
+#loadPan th,
+.dg th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+#loadPan th:first-child,
+.dg th:first-child {
+  z-index: 5;
+}
+#loadPan .current {
+  color: #af3026;
+  box-shadow: inset 0 -3px #de5542;
+  background: #fff3ec;
+}
+#loadPan td.normal {
+  border: 3px solid white;
+  border-radius: 10px;
+  height: 76px;
+  font-weight: 700;
+  font-size: 16px;
+  padding: 6px 2px;
+}
+#loadPan td.normal small {
+  display: block;
+  font-size: 12px;
+  line-height: 17px;
+}
+#loadPan .normal strong {
+  font-size: 12px;
+  display: block;
+}
+#loadPan .compact td.normal {
+  height: 34px;
+  padding: 2px;
+}
+#loadPan .compact .normal :is(small, strong) {
+  display: none;
+}
+#loadPan tr:last-child td {
+  border-top: 3px solid #d5e0ec;
+}
+#summary {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+#summary span {
+  flex: 1;
+  background: white;
+  border-radius: 10px;
+  padding: 9px 14px;
+  color: #526682;
+  border: 1px solid var(--line);
+}
+#summary b {
+  display: block;
+  font-size: 18px;
+  color: #183459;
+}
+#summary span:last-child b {
+  color: #b23b32;
+}
+#summary span:nth-last-child(2) b {
+  color: #17745b;
+}
+#summary[hidden] {
+  display: none;
+}
+#timeRange {
+  width: 100%;
+  accent-color: #4474b6;
+  cursor: grab;
+  height: 18px;
+  padding: 0;
+  margin: 6px 0 0;
+  flex-shrink: 0;
+}
+#timeRange:active {
+  cursor: grabbing;
+}
+.pan:has(+ #timeRange) {
+  scrollbar-width: auto;
+}
+@media (max-width: 1150px) {
+  nav {
+    gap: 10px;
+  }
+  nav button {
+    font-size: 14px;
+  }
+  footer {
+    gap: 4px;
+  }
+  footer button {
+    padding: 6px;
+  }
+}
