@@ -302,7 +302,7 @@ const stripe='repeating-linear-gradient(135deg,#bd4527cc 0 3px,#ffc896ce 3px 7px
 const outside=parent&&!compare?rect(a,Math.min(b,asOffset(parent[4])-1),stripe)+rect(Math.max(a,asOffset(parent[5])+1),b,stripe):''
 const icon='<svg viewBox="0 0 20 20" fill="'+(g?'#16a58c':'#719ce9')+'">'+(g?'<path d="M1 4h7l2 2h9v11H1z"/>':'<path d="M4 2h8l4 4v12H4z"/><path stroke="white" d="M7 9h6M7 12h6"/>')+'</svg>'
 title='<div class=gridname><span>'+(g?(closed.includes(i)?'▸':'▾'):'　　')+icon+name+(!g&&!compact?'<small>'+names[j]+'</small>':'')+'</span><span style="text-align:center">'+fmtTask(a).slice(0,6)+fmtTask(a).slice(-2)+'</span>'+ (b-a+1)+'</div>'
-content='<td class=name>'+title+'</td><td class=track data-row="'+i+'" title="'+name+' · '+fmtTask(a)+'–'+fmtTask(b)+(g?'':' · '+pct+'%')+'" style="--w:'+100/n+'%">'+shade+(g?rect(a,b,'#129b85',name.split(' ·')[0]):compare&&actual?rect(asOffset(actual.baseline),asOffset(actual.deadline),'#c7dcff','','height:7px;top:29%')+(startActual!==null?rect(startActual,finishActual,actual.finish?'#16836b':'#3072dc','','height:11px;top:66%'):''):rect(a,b,'linear-gradient(90deg,#3068ce '+pct+'%,'+(taskColors[rowIds[i]]||'#699af0')+' '+pct+'%)',scale?'':pct+'%'))+outside+line(false)+'</td>'
+content='<td class=name>'+title+'</td><td class=track data-row="'+i+'" title="'+name+' · '+fmtTask(a)+'–'+fmtTask(b)+(g?'':' · '+pct+'%')+'" style="--w:'+100/n+'%">'+shade+(g?rect(a,b,taskColors[rowIds[i]]||'#129b85',name.split(' ·')[0]):compare&&actual?rect(asOffset(actual.baseline),asOffset(actual.deadline),'#c7dcff','','height:7px;top:29%')+(startActual!==null?rect(startActual,finishActual,actual.finish?'#16836b':'#3072dc','','height:11px;top:66%'):''):rect(a,b,'linear-gradient(90deg,#3068ce '+pct+'%,'+(taskColors[rowIds[i]]||'#699af0')+' '+pct+'%)',scale?'':pct+'%'))+outside+line(false)+'</td>'
 }else content=cells(page==1?[i,name,'Проектирование',5+' дн.',40,40,'—']:[title,names[j],group(i)===i?'—':rows[group(i)][0].split(' ·')[0],fmtTask(a),fmtTask(b),g?'—':rows[i][4]])
 body+='<tr class="'+(sel==i?'selected':g?'group':'')+'" onclick="pick('+i+')">'+content+'</tr>'
 })
@@ -392,7 +392,11 @@ paths+='<path d="M'+x+' '+y+route+'" fill="none" stroke="#7186a4" stroke-width="
 }
 table.insertAdjacentHTML('beforeend','<svg class="links" width="100%" height="100%">'+paths+'</svg>')
 }
-window.addEventListener('resize',links)
+let resizeTimer
+window.addEventListener('resize',()=>{
+ clearTimeout(resizeTimer)
+ resizeTimer=setTimeout(()=>{if((page===3||page===4)&&!modal.open)draw()},180)
+})
 async function checkUpdates(button){
  const label=button.textContent
  button.disabled=true
@@ -526,6 +530,10 @@ function catalogAction(action,seed=null){
  const adding=action==='+ Добавить'
  const item=catalog.find(row=>row.id===sel)
  if(!adding&&!item){show('<h2>Выберите шаблон в таблице</h2>');return}
+ if(action==='Удалить'){
+  const affected=projectLibrary.filter(p=>p.ids.includes(item.id))
+  if(affected.length&&!confirm('Задача исчезнет из шаблонов проектов — '+affected.map(p=>p.name).join(', ')+'. Продолжить?'))return
+ }
  if(action==='Создать задачу из шаблона'){taskAction('+ Задача',item);return}
  const removing=action==='Удалить'
  modal.innerHTML=removing?'<h2>Удалить шаблон?</h2><p>'+escapeText(item.name)+'</p>':
@@ -586,6 +594,8 @@ function employeeAction(action){
  modal.showModal()
 }
 async function refreshDatabase(){
+ const selectedId=(page===2||page===3)?rowIds[sel]:null
+ const collapsed=closed.map(i=>rowIds[i])
  const data=await window.pywebview.api.load()
  projectLibrary=data.projects
  taskColors=data.colors
@@ -596,6 +606,8 @@ async function refreshDatabase(){
  executionRecords=data.execution
  taskLinks=data.links
  rowIds=data.row_ids
+ if(selectedId!=null)sel=rowIds.indexOf(selectedId)
+ closed=collapsed.map(id=>rowIds.indexOf(id)).filter(i=>i>=0)
  names.splice(0,names.length,...data.names.map(escapeText))
  rows.splice(0,rows.length,...data.rows.map(([name,...rest])=>[escapeText(name),...rest]))
  roots.splice(0,roots.length,...data.roots)

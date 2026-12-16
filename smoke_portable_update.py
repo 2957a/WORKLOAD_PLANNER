@@ -92,4 +92,10 @@ def verify(archive):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve())
+    try:
+        verify(Path(sys.argv[1]).resolve())
+    except Exception as error:
+        import traceback
+        frame = traceback.extract_tb(error.__traceback__)[-1]
+        print(f"::error::{Path(frame.filename).name}({frame.lineno}) {type(error).__name__} {error}")
+        raise

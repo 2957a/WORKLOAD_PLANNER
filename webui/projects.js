@@ -202,7 +202,7 @@ function taskAction(action, template = null, preset = null) {
   f.start.value = old?.[4] ?? isoDate(localDay());
   f.finish.value = old?.[5] ?? f.start.value;
   f.hours.value = old?.[6] ?? (project ? 0 : 20);
-  f.color.value = taskColors[old?.[0]] ?? "#2177df";
+  f.color.value = taskColors[old?.[0]] ?? (project ? "#129b85" : "#2177df");
   function calculate() {
     const count = steps.length
       ? catalog
@@ -223,6 +223,21 @@ function taskAction(action, template = null, preset = null) {
     for (let i = 0; i < days % 7; i++)
       if (new Date(start + i * day).getUTCDay() % 6) work++;
     const hours = (work * Number(f.hours.value.replace(",", "."))) / 5;
+    if (project) {
+      let next = start;
+      const lines = document.querySelectorAll("#composition .checklist label");
+      lines.forEach((row, index) => {
+        const t = catalog[index],
+          meta = row.lastElementChild;
+        meta.textContent = durationOf(t) + " дн. · " + num(t.total) + " ч";
+        if (!row.firstChild.checked || !Number.isFinite(next)) return;
+        const first = workday(next),
+          last = plannedEnd(first, durationOf(t));
+        if (last <= Date.UTC(9999, 11, 31))
+          meta.textContent = ru(first) + " — " + ru(last);
+        next = last + day;
+      });
+    }
     $("#estimate").textContent = steps.length
       ? "Этапы выполняются последовательно по будням."
       : days > 0 && Number.isFinite(hours)
@@ -375,6 +390,7 @@ function taskAction(action, template = null, preset = null) {
         a,
         steps,
         catalog,
+        f.color.value,
       );
       if (!result.error) {
         page = 3;
@@ -385,6 +401,8 @@ function taskAction(action, template = null, preset = null) {
       }
       return result.error;
     }
+    if (f.find?.value && !f.root.value)
+      return "Проект не найден. Уточните поиск или очистите его.";
     if (b < a) return "Окончание раньше начала.";
     const parent = project ? null : +f.parent.value || null;
     const children = old ? tasks.filter((t) => t[3] === old[0]) : [];
@@ -394,6 +412,16 @@ function taskAction(action, template = null, preset = null) {
       confirm("Сдвинуть все вложенные задачи на столько же календарных дней?")
     );
     const delta = shift ? Date.parse(a) - Date.parse(old[4]) : 0;
+    if (
+      old &&
+      old[3] &&
+      parent !== old[3] &&
+      tasks.filter((t) => t[3] === old[3]).length === 1 &&
+      !confirm(
+        "У прежнего родителя не останется подзадач. Его часы снова войдут в загрузку. Продолжить?",
+      )
+    )
+      return false;
     const warnings = [];
     if (parent && (a < byId.get(parent)[4] || b > byId.get(parent)[5]))
       warnings.push(f.title.value);

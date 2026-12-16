@@ -127,7 +127,7 @@ class DesktopAPI:
         except sqlite3.Error:
             return "Не удалось записать шаблон. Обновите справочник."
 
-    def create_project(self, name, employee, start, ids, expected):
+    def create_project(self, name, employee, start, ids, expected, color="#129b85"):
         from planner import connect
 
         try:
@@ -138,11 +138,13 @@ class DesktopAPI:
                 ]
                 if current != expected:
                     return {"error": "Справочник изменился. Обновите данные."}
-                return {
-                    "id": projects.create(
-                        db, name, employee, date.fromisoformat(start), ids
-                    )
-                }
+                from timeline import valid_color
+
+                key = projects.create(
+                    db, name, employee, date.fromisoformat(start), ids
+                )
+                templates.set_color(db, key, valid_color(color))
+                return {"id": key}
         except ValueError as exc:
             return {"error": str(exc)}
         except sqlite3.Error:

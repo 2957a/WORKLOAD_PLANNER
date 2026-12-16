@@ -24,9 +24,9 @@ function loadLabel(p) {
   );
 }
 function capacityCell(h, cap, click) {
-  const pct = cap ? (100 * h) / cap : 0;
+  const pct = cap ? Number(((100 * h) / cap).toFixed(9)) : 0;
   const band = [0, 50, 80, 100, 120, Infinity].findIndex((x) => pct <= x);
-  const free = cap - h;
+  const free = Number((cap - h).toFixed(9));
   return (
     '<td class="heat normal"' +
     click +
