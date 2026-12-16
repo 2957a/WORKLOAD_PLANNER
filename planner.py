@@ -1969,8 +1969,11 @@ def main():
     try:
         with settings.running(ROOT, bool(ticket)):
             (ROOT / "shutdown.request").unlink(missing_ok=True)
+            import catalog_io
+            notice=catalog_io.initialize(ROOT / "planner.sqlite3",settings.HOME)
             with closing(connect(ROOT / "planner.sqlite3")) as db:
                 app = App(db, settings.LOCAL / "interface.json")
+                if notice: messagebox.showwarning("Справочники", notice, parent=app)
                 settings.watch(app, ROOT)
                 if ticket:
                     app.withdraw()

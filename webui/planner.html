@@ -28,7 +28,7 @@ dialog.report{width:620px;padding:24px 28px}.report h3{font-size:14px;margin:20p
 <header><svg xmlns="http://www.w3.org/2000/svg" width="370" height="236" viewBox="90 4 370 236">
 <path fill="#ffc328" d="M95 236V196L127 163 123 126 134 97 122 99 141 68 219 19 299 21 267 39 266 73 277 44 350 8 414 46 441 34 445 46 435 64 441 78 439 98 456 125 442 137 418 128 407 132 351 118 338 78 337 140 311 159 300 194 302 226H312V236H267L254 169 274 102 246 155 219 158 212 130 207 158 183 186 129 219V226H140V236Z M374 69L383 53 394 48 404 59 399 42 391 39 379 44Z M175 206L195 195 214 175 222 218H232V229H187Z M348 137L405 149 413 182 433 218H443V229H398L360 172Z" fill-rule="evenodd"/>
 </svg><strong>WORKLOAD PLANNER</strong><em></em>ISO-год <select id=year></select><button class=plain onclick="draw()">↻　Обновить</button></header>
-<nav></nav><main></main><footer>Загрузка данных…<em></em><button onclick="location.reload()">Сбросить вид</button><button onclick="checkUpdates(this)">Проверить обновления</button><span id="build"></span></footer><dialog id=modal></dialog>
+<nav></nav><main></main><footer>Загрузка данных…<em></em><button onclick="dataPanel()">Управление данными</button><button onclick="location.reload()">Сбросить вид</button><button onclick="checkUpdates(this)">Проверить обновления</button><span id="build"></span></footer><dialog id=modal></dialog>
 <link rel="stylesheet" href="personal/personal.css">
 <script src="personal/personal.js"></script>
 <script defer src="vendor/jspdf.umd.min.js"></script>
@@ -36,6 +36,7 @@ dialog.report{width:620px;padding:24px 28px}.report h3{font-size:14px;margin:20p
 <script defer src="report.js"></script>
 <link rel="stylesheet" href="planning.css">
 <script src="projects.js"></script>
+<script src="data.js"></script>
 <script src="workload.js"></script>
 <script>
 const $=s=>document.querySelector(s), tabs=['Сотрудники','Справочник задач','Задачи','Диаграмма Ганта','Загрузка','Справочник проектов'], names=[], colors=['#3072dc','#8167cf','#159b91'], scales=['Месяц','Квартал','Полугодие','Год']
@@ -588,6 +589,7 @@ async function refreshDatabase(){
  const selectedId=(page===2||page===3)?rowIds[sel]:null
  const collapsed=closed.map(i=>rowIds[i])
  const data=await window.pywebview.api.load()
+ if(data.notice)show(escapeText(data.notice))
  projectLibrary=data.projects
  taskSources=data.sources
  taskColors=data.colors

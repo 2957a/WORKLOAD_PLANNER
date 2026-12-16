@@ -8,3 +8,6 @@ settings.json
 .venv/
 Data/
 *.zip
+Defaults/
+templates.json
+Backups/

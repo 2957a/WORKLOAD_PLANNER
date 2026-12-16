@@ -14,6 +14,7 @@ import math
 import sqlite3
 import templates
 import project_templates as projects
+import catalog_io
 import execution
 import sys
 from contextlib import closing
@@ -113,9 +114,67 @@ class DesktopAPI:
         self._ready = ready
         self._version = version
         self._initialized = Event()
+        self._notice = None
 
     def load(self):
-        return dict(_data(self._path), version=self._version)
+        result = dict(_data(self._path), version=self._version, notice=self._notice)
+        self._notice = None
+        return result
+
+    def manage_data(self, action):
+        import os
+        import webview
+        from planner import connect
+        from updater import snapshot, Problem
+
+        try:
+            if action == "folder":
+                os.startfile(str(self._path.parent))
+                return None
+            if action == "backup":
+                return "Создана копия базы — " + str(catalog_io.backup(self._path))
+            if action not in ("import", "export", "database"):
+                raise ValueError("Неизвестная операция.")
+            full = action == "database"
+            params = dict(
+                file_types=("SQLite (*.sqlite3)",) if full else ("JSON (*.json)",)
+            )
+            if action != "import":
+                params["save_filename"] = (
+                    "planner-copy.sqlite3" if full else "templates.json"
+                )
+            paths = webview.windows[0].create_file_dialog(
+                webview.OPEN_DIALOG if action == "import" else webview.SAVE_DIALOG,
+                **params,
+            )
+            if not paths:
+                return None
+            target = Path(paths if isinstance(paths, str) else paths[0])
+            if action == "import":
+                content = catalog_io.read_catalog(target)
+                catalog_io.backup(self._path)
+                with closing(connect(self._path)) as db:
+                    return catalog_io.merge(db, content)
+            if target.suffix.lower() != (".sqlite3" if full else ".json"):
+                raise ValueError("Укажите правильное расширение файла.")
+            if target.exists() and target.samefile(self._path):
+                raise ValueError("Выберите отдельный файл для копии.")
+            with NamedTemporaryFile(dir=target.parent, delete=False) as out:
+                temp = Path(out.name)
+            try:
+                if full:
+                    snapshot(self._path, temp)
+                else:
+                    with closing(connect(self._path)) as db:
+                        catalog_io.export_catalog(db, temp)
+                temp.replace(target)
+            finally:
+                temp.unlink(missing_ok=True)
+            return "Сохранено — " + str(target)
+        except (ValueError, Problem) as exc:
+            return str(exc)
+        except (OSError, sqlite3.Error):
+            return "Ошибка чтения или записи. Проверьте доступ к файлу."
 
     def save_project_template(self, key, name, ids):
         from planner import connect
@@ -536,6 +595,7 @@ def start(db_path, ready=None, version=None):
 
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "webui"
         api = DesktopAPI(db_path, ready, version)
+        api._notice = catalog_io.initialize(db_path, settings.HOME)
         window = webview.create_window(
             "Workload Planner",
             str(root / "planner.html"),

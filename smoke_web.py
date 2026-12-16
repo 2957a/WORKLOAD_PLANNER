@@ -78,6 +78,9 @@ def verify(path, source):
         p.wait_for_timeout(450)
         assert not errors, errors
         assert VERSION in p.inner_text("footer")
+        p.get_by_role("button", name="Управление данными").click()
+        assert p.locator("dialog [data-action]").count() == 5
+        p.get_by_role("button", name="Закрыть", exact=True).click()
 
         def click(t):
             p.get_by_role("button", name=t, exact=True).first.click()
