@@ -4,6 +4,7 @@ The HTML/CSS layout is kept as the source of truth for the released desktop
 screen so the Windows build and localhost preview use the same visual system.
 """
 
+from calendar import monthrange
 from pathlib import Path
 import base64
 import ctypes
@@ -30,6 +31,16 @@ def _data(db_path):
         db.execute("BEGIN")
         projects.ensure(db)
         product_lines.ensure(db)
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS annual_staffing(
+            year INTEGER PRIMARY KEY, gross REAL, vacation REAL, sick REAL, routine REAL)"""
+        )
+        funds = {
+            y: dict(gross=g, vacation=v, sick=s, routine=r)
+            for y, g, v, s, r in db.execute(
+                "SELECT year,gross,vacation,sick,routine FROM annual_staffing"
+            )
+        }
         lines = sorted(
             db.execute("SELECT id,name FROM product_lines"),
             key=lambda r: r[1].casefold(),
@@ -94,6 +105,7 @@ def _data(db_path):
             pending.extend(reversed(descendants))
     return {
         "projects": library,
+        "funds": funds,
         "lines": lines,
         "assignments": assignments,
         "colors": task_colors,
@@ -196,6 +208,34 @@ class DesktopAPI:
             return str(exc)
         except sqlite3.Error:
             return "Не удалось записать шаблон. Обновите справочник."
+
+    def save_fund(self, year, gross, vacation, sick, routine):
+        from planner import connect
+
+        try:
+            if type(year) is not int or not 2000 <= year <= 2100:
+                return "Проверьте год."
+            days = sum(
+                date(year, m, d).weekday() < 5
+                for m in range(1, 13)
+                for d in range(1, monthrange(year, m)[1] + 1)
+            )
+            hours = days * 8 if gross is None else gross
+            if (
+                not all(
+                    math.isfinite(x) and x >= 0
+                    for x in (hours, vacation, sick, routine)
+                )
+                or hours <= vacation + sick + days * routine
+            ):
+                return "Проверьте годовой фонд и вычеты."
+            with closing(connect(self._path)) as db, db:
+                db.execute(
+                    "INSERT OR REPLACE INTO annual_staffing(year,gross,vacation,sick,routine) VALUES (?,?,?,?,?)",
+                    (year, gross, vacation, sick, routine),
+                )
+        except (sqlite3.Error, TypeError, OverflowError):
+            return "Не удалось сохранить годовой фонд."
 
     def save_line(self, key, name):
         from planner import connect

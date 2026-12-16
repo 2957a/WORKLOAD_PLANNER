@@ -1,4 +1,30 @@
-let staffingRange;
+let staffYear = new Date().getFullYear(),
+  annualFunds = {};
+let cachedAnnual;
+function annualNeed(y, fund = {}) {
+  if (cachedAnnual?.year !== y || cachedAnnual.tasks !== tasks) {
+    cachedAnnual = {
+      year: y,
+      tasks,
+      ...staffingPlan(Date.UTC(y, 0, 1), Date.UTC(y, 11, 31)),
+    };
+  }
+  const { plan, days } = cachedAnnual;
+  const available = capacityFor(names.length) / 40;
+  return {
+    ...cachedAnnual,
+    available,
+    ...staffing(
+      plan,
+      fund.gross ?? days * 8,
+      days,
+      fund.vacation ?? 0,
+      fund.sick ?? 0,
+      fund.routine ?? 0,
+      available,
+    ),
+  };
+}
 const fteText = (n) =>
   n.toLocaleString("ru", {
     minimumFractionDigits: 2,
@@ -60,7 +86,6 @@ function staffingPlan(start, end) {
 }
 
 function openStaffing() {
-  const [start, end] = staffingRange || [localDay(), localDay() + 6 * day];
   modal.classList.add("editor");
   modal.addEventListener("close", () => modal.classList.remove("editor"), {
     once: true,
@@ -73,51 +98,50 @@ function openStaffing() {
     '" inputmode="decimal" placeholder="' +
     placeholder +
     '"></label>';
-  show(`<h2>Численность отдела</h2>
- <form id="staffForm"><div class="fields">
- <label>С<input name="from" type="date" value="${isoDate(start)}"></label>
- <label>По включительно<input name="to" type="date" value="${isoDate(end)}"></label></div>
+  show(`<h2>Годовая потребность отдела</h2>
+ <form id="staffForm">
+ <label>Календарный год<select name="annualYear">${options(
+   Array.from({ length: 101 }, (_, i) => 2000 + i),
+   staffYear,
+ )}</select></label>
  <div id="staffTotal" aria-live="polite"></div>
  <details><summary>Уточнить фонд времени на одну ставку</summary>
- <p>За весь период на одного сотрудника. Вычитайте только то, что не вошло в план задач. При изменении дат вычеты и фонд сбросятся.</p>
+ <p>За год на одного сотрудника. Вычитайте только то, что не вошло в план задач.</p>
  <div class="fields">${input("gross", "Фонд до вычетов, ч", "8 ч × дни пн–пт")}${input("routine", "Регулярная работа, ч/день")}${input("vacation", "Отпуск, ч")}${input("sick", "Больничные, ч")}</div></details>
- <div id="staffLines"></div></form>
- <small>Средняя потребность = план отдела ÷ доступные часы одной ставки. Штат в ставках = сумма недельных норм ÷ 40. Округление вверх предполагает полную занятость и не учитывает пиковые нагрузки. Настройки действуют до закрытия окна.</small>`);
+ <p role="status"></p><button class="primary">Применить и сохранить на год</button><div id="staffLines"></div></form>
+ <small>Средняя потребность = план отдела ÷ доступные часы одной ставки. Штат в ставках = сумма недельных норм ÷ 40. Округление вверх предполагает полную занятость и не учитывает пиковые нагрузки. Учитываются плановые часы с 1 января по 31 декабря. При неполном плане потребность будет занижена.</small>`);
   const form = $("#staffForm"),
     f = form.elements;
-  form.onsubmit = (e) => e.preventDefault();
-  let data;
+  const status = form.querySelector("[role=status]");
+  const button = form.querySelector("button");
+  let fund;
   function render(event) {
+    status.textContent = "";
+    button.disabled = true;
     $("#staffLines").innerHTML = "";
     try {
-      if (!event || event.target.type === "date") {
-        data = null;
-        for (const key of ["gross", "routine", "vacation", "sick"])
-          f[key].value = "";
-        data = staffingPlan(Date.parse(f.from.value), Date.parse(f.to.value));
+      const y = +f.annualYear.value;
+      if (!event || event.target === f.annualYear) {
+        for (const key of ["gross", "vacation", "sick", "routine"])
+          f[key].value = annualFunds[y]?.[key] ?? "";
       }
-      if (!data) throw Error("Проверьте даты.");
-      const { plan, groups, days } = data;
-      const val = (name, fallback = 0) =>
-        f[name].value.trim()
-          ? Number(f[name].value.replace(",", "."))
-          : fallback;
-      const available = capacityFor(names.length) / 40;
-      const { required, net, people, balance } = staffing(
-        plan,
-        val("gross", days * 8),
-        days,
-        val("vacation"),
-        val("sick"),
-        val("routine"),
-        available,
-      );
+      const val = (key, fallback = 0) =>
+        f[key].value.trim() ? Number(f[key].value.replace(",", ".")) : fallback;
+      fund = {
+        gross: val("gross", null),
+        vacation: val("vacation"),
+        sick: val("sick"),
+        routine: val("routine"),
+      };
+      const { plan, groups, days, available, required, net, people, balance } =
+        annualNeed(y, fund);
+      button.disabled = false;
       $("#staffTotal").innerHTML =
-        `<div class="staffCards"><div>Нужно ставок<b>${fteText(required)}</b>${people} чел. при 40 ч/нед.</div><div>В штате, ставок<b>${fteText(available)}</b>${names.length} чел.</div><div>${balance < -1e-10 ? "Дефицит" : "Резерв"}, ставок<b style="color:${balance < -1e-10 ? "#ae392e" : "#116a55"}">${fteText(Math.abs(balance))}</b></div></div>
+        `<div class="staffCards"><div>Задействовать<b>${people} чел.</b>Ставок по 40 ч — ${fteText(required)}</div><div>В штате, ставок<b>${fteText(available)}</b>${names.length} чел.</div><div>${balance < -1e-10 ? "Дефицит" : "Резерв"}, ставок<b style="color:${balance < -1e-10 ? "#ae392e" : "#116a55"}">${fteText(Math.abs(balance))}</b></div></div>
    <p>${days} дн. (пн–пт) · План ${hoursText(plan)} · Доступно на ставку ${hoursText(net)}</p>`;
       if (groups.size)
         $("#staffLines").innerHTML =
-          '<h3>Вклад линеек за период</h3><div class="lineGrid"><b>Линейка</b><b>Проекты</b><b>План</b><b>Ставки</b><b>Готовность</b>' +
+          '<h3>Вклад линеек за год</h3><div class="lineGrid"><b>Линейка</b><b>Проекты</b><b>План</b><b>Ставки</b><b>Готовность</b>' +
           [...groups]
             .map(
               ([id, g]) =>
@@ -136,11 +160,39 @@ function openStaffing() {
                 "</span>",
             )
             .join("") +
-          "</div><p>Готовность по текущему прогрессу задач с учётом их плановых часов за период.</p>";
+          "</div><p>Готовность по текущему прогрессу задач с учётом их плановых часов за год.</p>";
     } catch (e) {
       $("#staffTotal").textContent = e.message;
     }
   }
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (button.disabled) return;
+    const y = +f.annualYear.value,
+      values = fund;
+    button.disabled = true;
+    try {
+      const error = await window.pywebview.api.save_fund(
+        y,
+        values.gross,
+        values.vacation,
+        values.sick,
+        values.routine,
+      );
+      if (error) {
+        status.textContent = error;
+        return;
+      }
+      annualFunds[y] = values;
+      staffYear = y;
+      modal.close();
+      draw();
+    } catch {
+      status.textContent = "Не удалось сохранить настройки.";
+    } finally {
+      button.disabled = false;
+    }
+  };
   form.oninput = render;
   render();
 }

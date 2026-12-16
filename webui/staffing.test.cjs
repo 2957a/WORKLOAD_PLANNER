@@ -15,3 +15,17 @@ assert.throws(() => staffing(20, 40, 5, 0, 0, 8, 1));
 assert.throws(() => staffing(20, 0, 0, 0, 0, 0, 1));
 assert.throws(() => staffing(20, 40, 5, -1, 0, 0, 1));
 console.log("Staffing OK");
+
+const annual = new Function(`
+  const day=86400000, tasks=[], roots=[0], rowIds=[1], names=["А","Б"];
+  const projectLines={}, executionRecords={}, capacityFor=()=>80;
+  const stamp=t=>t;
+  const rows=[["Переходящая",0,Date.UTC(2026,11,31),Date.UTC(2027,0,4),40]];
+  ${code}
+  return annualNeed;
+`)();
+assert.equal(annual(2026).plan, 8);
+assert.equal(annual(2027).plan, 16);
+assert.equal(annual(2027).required, 16 / (261 * 8));
+assert.equal(annual(2027, { gross: 1972, vacation: 192, sick: 80 }).net, 1700);
+assert.equal(annual(2028).people, 0);

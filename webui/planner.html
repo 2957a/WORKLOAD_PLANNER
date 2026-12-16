@@ -196,7 +196,6 @@ function graph(ticks){
  rolling(view,origin,step,px,buffer*px+(origin-first)/day/step*px,d=>{
   d=ticks[Math.ceil((view.scrollLeft-9)/px)]
   const end=ticks[Math.min(ticks.length-1,Math.floor((view.scrollLeft+view.clientWidth-66)/px))]
-  staffingRange=[+d,+end+(daily()?0:6)*day]
   panel.querySelector('.ghead span').textContent=(daily()?'По дням':'По неделям')+' · '+fmt(d)+' '+d.getUTCFullYear()+' — '+fmt(end)+' '+end.getUTCFullYear()
  })
  keys.forEach((k,j)=>{if(hiddenLines.has(j)){k.setAttribute('aria-pressed','false');$('#curve'+j).style.display='none'}})
@@ -597,6 +596,7 @@ async function refreshDatabase(){
  productLibrary=data.lines||[]
  projectLines=data.assignments||{}
  if(!productLibrary.some(([id])=>id===selectedLine))selectedLine=0
+ annualFunds=data.funds||{}
  projectLibrary=data.projects
  taskSources=data.sources
  taskColors=data.colors

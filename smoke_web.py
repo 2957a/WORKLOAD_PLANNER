@@ -45,6 +45,7 @@ def verify(path, source):
             "load",
             "ready",
             "save_project_template",
+            "save_fund",
             "save_line",
             "create_project",
             "save_task",
@@ -74,7 +75,7 @@ def verify(path, source):
             finally:
                 server.shutdown()
         p.evaluate(
-            """()=>{window.pywebview={api:{load,ready,save_line,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
+            """()=>{window.pywebview={api:{load,ready,save_fund,save_line,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
         )
         p.wait_for_timeout(450)
         assert not errors, errors
@@ -187,12 +188,20 @@ def verify(path, source):
         click("Сегодня")
         assert p.evaluate("isoDate(localDay())") == "2027-01-02"
         assert p.locator("th.current").count() == 1
-        assert "Нужно ставок" in p.inner_text("#summary")
+        assert "Нужно за 2027" in p.inner_text("#summary")
         click("Численность")
         assert "Линейка тест" in p.inner_text("#staffLines"), p.inner_text("#staffForm")
         p.locator("#staffForm summary").click()
         p.fill("[name=routine]", "8")
         assert "Нет доступных" in p.inner_text("#staffTotal")
+        p.fill("[name=routine]", "1,5")
+        click("Применить и сохранить на год")
+        saved()
+        assert api.load()["funds"][2027]["routine"] == 1.5
+        click("Численность")
+        assert p.locator("[name=routine]").input_value() == "1.5"
+        p.select_option("[name=annualYear]", "2028")
+        assert p.locator("[name=routine]").input_value() == ""
         click("Закрыть")
         assert "Резерв" in p.inner_text("#summary")
         drag()
