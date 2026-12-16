@@ -15,6 +15,7 @@ import math
 import sqlite3
 import templates
 import product_lines
+import activities
 import project_templates as projects
 import catalog_io
 import execution
@@ -41,6 +42,11 @@ def _data(db_path):
                 "SELECT year,gross,vacation,sick,routine FROM annual_staffing"
             )
         }
+        routines = activities.read(db)
+        for y, items in routines.items():
+            funds.setdefault(y, dict(gross=None, vacation=0, sick=0))["routine"] = (
+                activities.total(items)
+            )
         lines = sorted(
             db.execute("SELECT id,name FROM product_lines"),
             key=lambda r: r[1].casefold(),
@@ -106,6 +112,7 @@ def _data(db_path):
     return {
         "projects": library,
         "funds": funds,
+        "activities": routines,
         "lines": lines,
         "assignments": assignments,
         "colors": task_colors,
@@ -209,33 +216,61 @@ class DesktopAPI:
         except sqlite3.Error:
             return "Не удалось записать шаблон. Обновите справочник."
 
+    def save_activities(self, year, expected, items):
+        return self._save_annual(year, expected, items, None)
+
     def save_fund(self, year, gross, vacation, sick, routine):
+        return self._save_annual(year, None, None, (gross, vacation, sick, routine))
+
+    def _save_annual(self, year, expected, items, values):
         from planner import connect
 
         try:
             if type(year) is not int or not 2000 <= year <= 2100:
                 return "Проверьте год."
-            days = sum(
-                date(year, m, d).weekday() < 5
-                for m in range(1, 13)
-                for d in range(1, monthrange(year, m)[1] + 1)
-            )
-            hours = days * 8 if gross is None else gross
-            if (
-                not all(
-                    math.isfinite(x) and x >= 0
-                    for x in (hours, vacation, sick, routine)
-                )
-                or hours <= vacation + sick + days * routine
-            ):
-                return "Проверьте годовой фонд и вычеты."
             with closing(connect(self._path)) as db, db:
-                db.execute(
-                    "INSERT OR REPLACE INTO annual_staffing(year,gross,vacation,sick,routine) VALUES (?,?,?,?,?)",
-                    (year, gross, vacation, sick, routine),
+                db.execute("BEGIN IMMEDIATE")
+                current = activities.read(db).get(year, [])
+                if values is None:
+                    if current != expected:
+                        return "Таблица изменилась. Обновите данные."
+                    gross, vacation, sick, manual = activities.fund(db, year)
+                    routine = activities.total(items) if items else manual
+                else:
+                    gross, vacation, sick, routine = values
+                    manual = routine
+                    if current:
+                        manual = activities.fund(db, year)[3]
+                        routine = activities.total(current)
+                days = sum(
+                    date(year, m, d).weekday() < 5
+                    for m in range(1, 13)
+                    for d in range(1, monthrange(year, m)[1] + 1)
                 )
-        except (sqlite3.Error, TypeError, OverflowError):
-            return "Не удалось сохранить годовой фонд."
+                hours = days * 8 if gross is None else gross
+                if (
+                    not all(
+                        math.isfinite(x) and x >= 0
+                        for x in (hours, vacation, sick, routine)
+                    )
+                    or hours <= vacation + sick + days * routine
+                ):
+                    return "Проверьте годовой фонд и вычеты."
+                if values is None:
+                    db.execute("DELETE FROM routine_activities WHERE year=?", (year,))
+                    db.executemany(
+                        "INSERT INTO routine_activities VALUES (?,?,?,?,?,?,?)",
+                        [(year, i, *row) for i, row in enumerate(items)],
+                    )
+                else:
+                    db.execute(
+                        "INSERT OR REPLACE INTO annual_staffing(year,gross,vacation,sick,routine) VALUES (?,?,?,?,?)",
+                        (year, gross, vacation, sick, manual),
+                    )
+        except (ValueError, TypeError, OverflowError):
+            return "Проверьте название, длительность и периодичность."
+        except sqlite3.Error:
+            return "Не удалось сохранить данные."
 
     def save_line(self, key, name):
         from planner import connect

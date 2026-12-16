@@ -125,13 +125,18 @@ function openStaffing() {
         for (const key of ["gross", "vacation", "sick", "routine"])
           f[key].value = annualFunds[y]?.[key] ?? "";
       }
+      f.routine.disabled = !!activityYears[y]?.length;
+      if(f.routine.disabled){
+        f.routine.value=activityText(annualFunds[y].routine);
+        status.textContent="Внепроектная занятость рассчитана по таблице за "+y+" год.";
+      }
       const val = (key, fallback = 0) =>
         f[key].value.trim() ? Number(f[key].value.replace(",", ".")) : fallback;
       fund = {
         gross: val("gross", null),
         vacation: val("vacation"),
         sick: val("sick"),
-        routine: val("routine"),
+        routine: f.routine.disabled ? annualFunds[y].routine : val("routine"),
       };
       const { plan, groups, days, available, required, net, people, balance } =
         annualNeed(y, fund);

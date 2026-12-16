@@ -283,3 +283,6 @@ dialog input[type="color"]::-webkit-color-swatch {
 .lineGrid span {
   overflow-wrap: anywhere;
 }
+nav {overflow-x:auto;white-space:nowrap}
+.activities td:nth-child(2) {white-space:normal;min-width:180px;overflow-wrap:anywhere}
+.activities th,.activities td {padding:6px 10px}

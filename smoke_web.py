@@ -46,6 +46,7 @@ def verify(path, source):
             "ready",
             "save_project_template",
             "save_fund",
+            "save_activities",
             "save_line",
             "create_project",
             "save_task",
@@ -75,7 +76,7 @@ def verify(path, source):
             finally:
                 server.shutdown()
         p.evaluate(
-            """()=>{window.pywebview={api:{load,ready,save_fund,save_line,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
+            """()=>{window.pywebview={api:{load,ready,save_activities,save_fund,save_line,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
         )
         p.wait_for_timeout(450)
         assert not errors, errors
@@ -203,6 +204,25 @@ def verify(path, source):
         p.select_option("[name=annualYear]", "2028")
         assert p.locator("[name=routine]").input_value() == ""
         click("Закрыть")
+        click("Внепроектная занятость")
+        click("+ Добавить активность")
+        p.fill("[name=title]", "Совещание")
+        p.fill("[name=low]", "30")
+        p.fill("[name=high]", "60")
+        p.select_option("[name=period]", label="Неделя")
+        click("Сохранить")
+        saved()
+        assert "0,15" in p.inner_text(".activities")
+        click("Загрузка")
+        click("Численность")
+        assert p.locator("[name=routine]").is_disabled()
+        assert p.locator("[name=routine]").input_value() == "0,15"
+        click("Закрыть")
+        click("Внепроектная занятость")
+        click("Удалить")
+        p.wait_for_timeout(450)
+        assert api.load()["funds"][2027]["routine"] == 1.5
+        click("Загрузка")
         assert "Резерв" in p.inner_text("#summary")
         drag()
         # Дробные суммы из отчёта за сентябрь. Синтетические данные только в окне.

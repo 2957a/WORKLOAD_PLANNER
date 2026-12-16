@@ -37,10 +37,11 @@ dialog.report{width:620px;padding:24px 28px}.report h3{font-size:14px;margin:20p
 <link rel="stylesheet" href="planning.css">
 <script src="projects.js"></script>
 <script src="data.js"></script>
+<script src="activities.js"></script>
 <script src="staffing.js"></script>
 <script src="workload.js"></script>
 <script>
-const $=s=>document.querySelector(s), tabs=['Сотрудники','Справочник задач','Задачи','Диаграмма Ганта','Загрузка','Справочник проектов'], names=[], colors=['#3072dc','#8167cf','#159b91'], scales=['Месяц','Квартал','Полугодие','Год']
+const $=s=>document.querySelector(s), tabs=['Сотрудники','Справочник задач','Задачи','Диаграмма Ганта','Загрузка','Справочник проектов','Внепроектная занятость'], names=[], colors=['#3072dc','#8167cf','#159b91'], scales=['Месяц','Квартал','Полугодие','Год']
 const rows=[['205/55 R16 · Cordiant Sport',0,1,25],['Подготовка ТЗ',0,1,4],['Разработка профиля',1,3,9],['Чертежи профиля шины',0,7,17],['Чертежи боковины',1,14,21],['Проверка документации',2,18,24],['215/60 R17 · Snow Cross 3',1,5,30],['Эскиз протектора',2,5,14],['Разработка 3D-модели',1,11,24],['Согласование КД',0,22,30],['195/65 R15 · Cordiant Sport',2,9,29],['Расчёты профиля',0,9,21],['Подготовка мастер-модели',2,15,29]]
 const roots=[0,6,10]
 rows.length=0
@@ -227,8 +228,9 @@ if(document.querySelector('#personal'))mountLoad(null)
 const previousY=$('.pan')?.scrollTop||0
 year.innerHTML=options(Array.from({length:101},(_,i)=>2000+i),date(month).getUTCFullYear())
 year.onchange=()=>{anchorDate=null;month+=(+year.value-date(month).getUTCFullYear())*12;draw()}
-$('nav').innerHTML=[0,1,5,2,3,4].map(i=>btn(tabs[i],'page='+i+';sel=-1;draw()',page==i?'on':'')).join('')
+$('nav').innerHTML=[0,1,5,2,3,4,6].map(i=>btn(tabs[i],'page='+i+';sel=-1;draw()',page==i?'on':'')).join('')
 if(page===5)return libraryPage()
+if(page===6)return activityPage()
 let gantt=page==3,load=page==4,chart=gantt||load,tree=gantt||page==2
 let bar=load?btn('ⓘ Как считается загрузка?', "show('Плановые часы ÷ норма × 100%. Плюс показывает резерв, минус — дефицит. Сводка суммирует их отдельно по людям и периодам. Нажмите на ячейку для детализации.<p></p>')"): [tree?'+ Задача':'+ Добавить',...(gantt?['+ Проект']:[]),gantt?'Изменить':'Редактировать','Удалить'].map(cmd).join('')
 if(tree)bar+=(gantt?'':cmd('+ Проект'))+btn('− Свернуть','closed=roots.filter(hasChildren);draw()','plain')+btn('＋ Развернуть','closed=[];draw()','plain')
@@ -596,6 +598,7 @@ async function refreshDatabase(){
  productLibrary=data.lines||[]
  projectLines=data.assignments||{}
  if(!productLibrary.some(([id])=>id===selectedLine))selectedLine=0
+ activityYears=data.activities||{}
  annualFunds=data.funds||{}
  projectLibrary=data.projects
  taskSources=data.sources
