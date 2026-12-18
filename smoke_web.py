@@ -47,6 +47,7 @@ def verify(path, source):
             "save_project_template",
             "save_fund",
             "save_activities",
+            "set_routine_mode",
             "save_line",
             "create_project",
             "save_task",
@@ -76,7 +77,7 @@ def verify(path, source):
             finally:
                 server.shutdown()
         p.evaluate(
-            """()=>{window.pywebview={api:{load,ready,save_activities,save_fund,save_line,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
+            """()=>{window.pywebview={api:{load,ready,set_routine_mode,save_activities,save_fund,save_line,save_project_template,create_project,save_task,update_requested:window.update_requested}};dispatchEvent(new Event('pywebviewready'))}"""
         )
         p.wait_for_timeout(450)
         assert not errors, errors
@@ -247,6 +248,18 @@ def verify(path, source):
         drag()
         click("Графики")
         drag()
+        assert p.locator("#chartPan rect").count()
+        p.select_option(".ghead select", "0")
+        assert "Норма" in p.inner_text(".ghead")
+        p.check("#includeRoutine")
+        p.wait_for_function("includeRoutine === true")
+        assert DesktopAPI(path, None, VERSION).load()["includeRoutine"]
+        p.evaluate("annualFunds = new Proxy({}, {get:()=>({routine:1.6})});draw()")
+        assert p.locator('#chartPan rect[fill="#f3b44c"]').count()
+        p.uncheck("#includeRoutine")
+        p.wait_for_function("includeRoutine === false")
+        assert not api.load()["includeRoutine"]
+        assert not p.locator('#chartPan rect[fill="#f3b44c"]').count()
         assert not errors, errors
         click("Задачи")
         click("+ Общая задача")

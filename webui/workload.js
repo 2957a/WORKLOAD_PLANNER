@@ -1,3 +1,30 @@
+// Annual funds already contain either the activity total or the manual fallback.
+function routineDay(value) {
+  const date = new Date(value);
+  if (!includeRoutine || date.getUTCDay() % 6 === 0) return 0;
+  return annualFunds[date.getUTCFullYear()]?.routine ?? 0;
+}
+
+function routinePeriod(value, index, singleDay) {
+  const monday = +value - ((new Date(value).getUTCDay() + 6) % 7) * day;
+  let hours = singleDay ? routineDay(value) : 0;
+  if (!singleDay) {
+    for (let i = 0; i < 5; i++) hours += routineDay(monday + i * day);
+  }
+  return hours * capacityFor(index) / 40;
+}
+
+function loadInfo() {
+  show(`<h2>Как считается загрузка</h2>
+    <p><b>Стандартный режим</b> — проектные часы ÷ норма × 100%.</p>
+    <p><b>С внепроектной занятостью</b> — (проектные + внепроектные часы) ÷ норма × 100%.</p>
+    <p>При норме 40 ч и плане 34 ч загрузка равна 85%. Ещё 8 ч внепроектной работы дают 105%, перегрузка — 2 ч.</p>
+    <p>Общие задачи линейки включены в проектные часы. У задач с подзадачами учитываются только часы конечных задач.</p>
+    <p>Для каждого буднего дня берём среднее по активностям соответствующего года. Если таблица пуста, действует ручное значение. Для 20 ч в неделю берём половину значения полной ставки (40 ч).</p>
+    <p>Для отдела суммируем часы и нормы сотрудников. Плюс означает резерв, минус — дефицит. Нажмите на ячейку, чтобы увидеть состав часов.</p>
+    <p>Переключатель действует на таблицу, Heatmap, графики и отчёты. В годовом расчёте численности внепроектные часы всегда вычитаются из фонда один раз.</p>`);
+}
+
 const bands = [
   "#eff3f8",
   "#d9ebff",

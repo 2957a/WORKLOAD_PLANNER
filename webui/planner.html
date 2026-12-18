@@ -55,7 +55,7 @@ function info(s){show('<h2>'+s+'</h2>Визуальный макет · изме
 const hasChildren=i=>tasks.some(t=>t[3]===rowIds[i])
 function pick(i){sel=i;if(hasChildren(i))closed=closed.includes(i)?closed.filter(x=>x!=i):[...closed,i];if(compare)card=true;draw()}
 function move(n){if(daily()){anchorDate=(anchorDate??+date(month))+n*day;draw();return}anchorDate=null;month+=n*[1,3,6,12][scale];draw()}
-let dayMode=false,anchorDate=localDay()-3*day,hiddenLines=new Set()
+let dayMode=false,anchorDate=localDay()-3*day,graphPerson=-1
 const graphs=()=>page===4&&loadMode===2,daily=()=>page>=3&&dayMode
 function setScale(i){dayMode=i<0;scale=Math.max(i,0);draw()}
 function zoom(n){setScale(Math.max(-1,Math.min(3,(daily()?-1:scale)+n)))}
@@ -132,17 +132,33 @@ rows.forEach(([,j,a,b,rate])=>{
  }
 })
 }
-const dayHours=d=>hoursByDay.get(+d)||names.map(()=>0)
+let includeRoutine=false
+async function toggleRoutine(box){
+ box.disabled=true
+ try{
+  const error=await window.pywebview.api.set_routine_mode(box.checked)
+  if(error)throw Error(error)
+  includeRoutine=box.checked
+  draw()
+ }catch(e){box.checked=includeRoutine;box.disabled=false;alert(e.message)}
+}
+const dayHours=d=>{
+ const project=hoursByDay.get(+d)||names.map(()=>0)
+ if(!includeRoutine)return project
+ const extra=routineDay(d)
+ return project.map((h,j)=>h+extra*capacityFor(j)/40)
+}
 function weeklyHours(d){
  const monday=+d-(d.getUTCDay()+6)%7*day
- return names.map((_,j)=>Array.from({length:5},(_,k)=>dayHours(monday+k*day)[j]).reduce((a,b)=>a+b,0))
+ const days=Array.from({length:5},(_,k)=>dayHours(monday+k*day))
+ return names.map((_,j)=>Number(days.reduce((sum,h)=>sum+h[j],0).toFixed(10)))
 }
 const capacityFor=(index, daily=false)=>(
  index===names.length ? employees.reduce((sum,row)=>sum+row[2],0) : employees[index]?.[2]??0
 )/(daily?5:1)
 const loadPercent=(hours,index,daily=false)=>{
  const capacity=capacityFor(index,daily)
- return capacity?100*hours/capacity:0
+ return capacity?Number((100*hours/capacity).toFixed(10)):0
 }
 let personIndex=0
 const week=d=>{let t=new Date(+d+(3-(d.getUTCDay()+6)%7)*day);return 1+Math.floor((t-Date.UTC(t.getUTCFullYear(),0,1))/day/7)}
@@ -160,8 +176,10 @@ function calendar(){
  mountLoad(host,data,names[personIndex],size)
 }
 function graph(ticks){
- const panel=$('.workspace'),palette=['#2865d4','#ce790f','#138574','#8756ae','#bf4964']
- const colors=names.map((_,i)=>palette[i%palette.length])
+ const panel=$('.workspace')
+ if(graphPerson>=names.length)graphPerson=-1
+ const j=graphPerson<0?names.length:graphPerson
+ const cap=capacityFor(j,daily())
  panel.classList.add('graph')
  const step=daily()?1:7,px=daily()?96:Math.max(82,Math.round((panel.clientWidth-178)/(ticks.length-1)))
  const buffer=Math.ceil(panel.clientWidth*3/px)+10
@@ -170,59 +188,41 @@ function graph(ticks){
  ticks=Array.from({length:buffer*2+ticks.length},(_,i)=>new Date(first+(i-buffer)*step*day))
  const width=97+(ticks.length-1)*px,h=360
  const x=i=>65+i*(width-97)/(ticks.length-1)
- const valuesByTick=ticks.map(d=>daily()?dayHours(d):weeklyHours(d))
- const values=i=>valuesByTick[i]
- const maximum=valuesByTick.reduce((max,hours)=>hours.reduce((m,h,j)=>Math.max(m,loadPercent(h,j,daily())),max),150)
- const top=Math.ceil(maximum/25)*25
- const y=p=>320-p*281.25/top
+ const points=ticks.map(d=>{
+  const hours=daily()?dayHours(d):weeklyHours(d)
+  const total=hours[j]??hours.reduce((a,b)=>a+b,0)
+  return {total,extra:routinePeriod(d,j,daily()),pct:loadPercent(total,j,daily())}
+ })
+ const top=Math.max(125,...points.map(p=>Math.ceil(p.pct/25)*25))
+ const y=p=>320-p*275/top
  const fmt=d=>d.toLocaleDateString('ru',{day:'numeric',month:'short',timeZone:'UTC'})
  const gridStep=Math.ceil(top/150)*25
- const levels=[...new Set([...Array.from({length:Math.floor(top/gridStep)+1},(_,i)=>i*gridStep),100])].sort((a,b)=>a-b)
- let svg=levels.map(p=>'<text x="49" y="'+(y(p)+5)+'" text-anchor="end">'+p+'%</text><path d="M65 '+y(p)+'H'+(width-32)+'" stroke="'+(p===100?'#859ab7':'#dce5f0')+'" stroke-dasharray="5 7"/>').join('')
- svg+=ticks.map((d,i)=>'<text x="'+x(i)+'" y="350" text-anchor="middle">'+fmt(d)+'</text>').join('')
- colors.forEach((c,j)=>{
- let path='M65 '+y(loadPercent(values(0)[j],j,daily()))
- for(let i=1;i<ticks.length;i++){
- const a=x(i-1),b=x(i),u=y(loadPercent(values(i-1)[j],j,daily())),v=y(loadPercent(values(i)[j],j,daily())),r=(b-a)*.36
- path+=' C'+(a+r)+' '+u+' '+(b-r)+' '+v+' '+b+' '+v
+ let svg=''
+ for(let p=0;p<=top;p+=gridStep){
+  svg+='<text x="49" y="'+(y(p)+5)+'" text-anchor="end">'+p+'%</text><path d="M56 '+y(p)+'H'+width+'" stroke="#e4eaf3"/>'
  }
- svg+='<path id="curve'+j+'" d="'+path+'" stroke="'+c+'" stroke-width="3" fill="none" stroke-linecap="round"/>'
+ points.forEach(({total,extra,pct},i)=>{
+  const project=Math.max(0,total-extra),mid=y(loadPercent(project,j,daily())),high=y(pct)
+  const w=Math.min(68,px*.62),left=x(i)-w/2
+  svg+='<g><title>'+fmt(ticks[i])+' · Проекты '+num(project)+' ч · Внепроектные '+num(extra)+' ч · Всего '+num(total)+' ч</title>'
+  svg+='<rect x="'+left+'" y="'+mid+'" width="'+w+'" height="'+(320-mid)+'" fill="#4483e5"/>'
+  if(extra)svg+='<rect x="'+left+'" y="'+high+'" width="'+w+'" height="'+Math.max(0,mid-high)+'" fill="#f3b44c"/>'
+  svg+='<text x="'+x(i)+'" y="'+(Math.abs(high-14-y(100))<10?y(100)-9:high-9)+'" text-anchor="middle" style="font-weight:600;fill:'+(pct>100?'#b32935':'#192f50')+';stroke:white;stroke-width:4;paint-order:stroke">'+num(pct)+'%</text><text x="'+x(i)+'" y="350" text-anchor="middle">'+fmt(ticks[i])+'</text></g>'
  })
- svg+='<g id="guide" visibility="hidden"><path d="M0 22V320" stroke="#8ca1be" stroke-dasharray="3 4"/>'+colors.map((c,j)=>'<circle id="point'+j+'" r="5" fill="'+c+'" stroke="#ffffff" stroke-width="2"/>').join('')+'</g>'
- panel.innerHTML='<div style="width:100%;overflow:auto"><div class="ghead"><strong>Загрузка сотрудников</strong><span>'+label(Math.floor(month/[1,3,6,12][scale])*[1,3,6,12][scale])+' · '+ticks.length+' нед.</span></div><div style="position:relative"><div id="chartPan" style="overflow:auto;cursor:grab;touch-action:none;user-select:none"><div style="position:relative;width:'+width+'px"><svg width="'+width+'" height="'+h+'" role="img" aria-label="Загрузка сотрудников в процентах">'+svg+'</svg><div id="gTip" hidden></div></div></div></div><div class="gkeys">'+names.map((n,j)=>'<button aria-pressed="true" style="--c:'+colors[j]+'">'+n+'</button>').join('')+'</div></div>'
- const keys=[...panel.querySelectorAll('button')],tip=$('#gTip'),guide=$('#guide'),plot=panel.querySelector('svg')
- const view=$('#chartPan'),axis=document.createElementNS(plot.namespaceURI,'svg')
+ svg+='<path d="M56 '+y(100)+'H'+width+'" stroke="#cb4545" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>'
+ panel.innerHTML='<div style="width:100%"><div class="ghead" style="flex-wrap:wrap;gap:12px"><strong></strong><select aria-label="График сотрудника"><option value="-1">Отдел</option>'+names.map((n,k)=>'<option value="'+k+'">'+n+'</option>').join('')+'</select><span><b style="color:#4483e5">■</b> Проекты</span><span><b style="color:#e69c22">■</b> Внепроектные'+(includeRoutine?'':' (выкл.)')+'</span><span><b style="color:#cb4545">┄</b> Норма '+num(cap)+' ч</span></div><div style="position:relative"><div id="chartPan" style="overflow:auto;cursor:grab;touch-action:none;user-select:none"><svg width="'+width+'" height="'+h+'" role="img" aria-label="Загрузка в процентах">'+svg+'</svg></div></div></div>'
+ const select=panel.querySelector('select')
+ select.value=graphPerson
+ select.onchange=()=>{graphPerson=+select.value;draw()}
+ const plot=panel.querySelector('svg'),view=$('#chartPan'),axis=document.createElementNS(plot.namespaceURI,'svg')
  axis.style.cssText='position:absolute;left:0;top:0;background:white;pointer-events:none;width:56px;height:360px'
  plot.querySelectorAll('text[text-anchor=end]').forEach(t=>axis.append(t))
  view.parentElement.append(axis)
- rolling(view,origin,step,px,buffer*px+(origin-first)/day/step*px,d=>{
-  d=ticks[Math.ceil((view.scrollLeft-9)/px)]
-  const end=ticks[Math.min(ticks.length-1,Math.floor((view.scrollLeft+view.clientWidth-66)/px))]
-  panel.querySelector('.ghead span').textContent=(daily()?'По дням':'По неделям')+' · '+fmt(d)+' '+d.getUTCFullYear()+' — '+fmt(end)+' '+end.getUTCFullYear()
+ rolling(view,origin,step,px,buffer*px+(origin-first)/day/step*px,()=>{
+  const yearAt=pos=>ticks[Math.max(0,Math.min(ticks.length-1,Math.round((pos-65)/px)))].getUTCFullYear()
+  const a=yearAt(view.scrollLeft+56),b=yearAt(view.scrollLeft+view.clientWidth)
+  panel.querySelector('strong').textContent='Загрузка по '+(daily()?'дням':'неделям')+' · '+a+(a===b?'':'–'+b)
  })
- keys.forEach((k,j)=>{if(hiddenLines.has(j)){k.setAttribute('aria-pressed','false');$('#curve'+j).style.display='none'}})
- keys.forEach((k,j)=>k.onclick=()=>{
- const active=k.getAttribute('aria-pressed')==='true'
- if(active&&keys.filter(b=>b.getAttribute('aria-pressed')==='true').length===1)return
- active?hiddenLines.add(j):hiddenLines.delete(j)
- k.setAttribute('aria-pressed',String(!active))
- $('#curve'+j).style.display=active?'none':''
- })
- view.addEventListener('scroll',()=>plot.onpointerleave())
- plot.onpointermove=e=>{
- if(e.buttons)return
- const i=Math.max(0,Math.min(ticks.length-1,Math.round((e.clientX-plot.getBoundingClientRect().left-65)/(x(1)-65))))
- guide.setAttribute('visibility','visible');guide.setAttribute('transform','translate('+x(i)+' 0)')
- tip.hidden=false;tip.style.left=(x(i)-view.scrollLeft>view.clientWidth-290?x(i)-270:x(i)+14)+'px'
- tip.innerHTML='<b>'+(daily()?'':'Неделя № '+week(ticks[i])+' · ')+fmt(ticks[i])+' '+ticks[i].getUTCFullYear()+'</b>'
- values(i).forEach((hours,j)=>{
- const mark=$('#point'+j),off=keys[j].getAttribute('aria-pressed')==='false'
- const pct=loadPercent(hours,j,daily())
- mark.style.display=off?'none':'';mark.setAttribute('cy',y(pct))
- if(!off)tip.innerHTML+='<p><span style="color:'+colors[j]+'">●</span> '+names[j]+'<b style="float:right">'+Math.round(pct)+'% · '+num(hours)+' ч</b></p>'
- })
- }
- plot.onpointerleave=()=>{tip.hidden=true;guide.setAttribute('visibility','hidden')}
 }
 function draw(){
 if(document.querySelector('#personal'))mountLoad(null)
@@ -233,9 +233,10 @@ $('nav').innerHTML=[0,1,5,2,3,4,6].map(i=>btn(tabs[i],'page='+i+';sel=-1;draw()'
 if(page===5)return libraryPage()
 if(page===6)return activityPage()
 let gantt=page==3,load=page==4,chart=gantt||load,tree=gantt||page==2
-let bar=load?btn('ⓘ Как считается загрузка?', "show('Плановые часы ÷ норма × 100%. Плюс показывает резерв, минус — дефицит. Сводка суммирует их отдельно по людям и периодам. Нажмите на ячейку для детализации.<p></p>')"): [tree?'+ Задача':'+ Добавить',...(gantt?['+ Проект']:[]),gantt?'Изменить':'Редактировать','Удалить'].map(cmd).join('')
-if(tree)bar+=(gantt?'':cmd('+ Проект'))+btn('Линейки','foldedLines=new Set([0,...productLibrary.map(x=>x[0])]);sel=-1;draw()','plain')+btn('Проекты','foldedLines=new Set(productLibrary.map(x=>-x[0]));closed=roots.filter(hasChildren);sel=-1;draw()','plain')+btn('Развернуть','foldedLines.clear();closed=[];draw()','plain')
-if(page===2)bar+=btn('Линейки…','manageLines()')+(productLibrary.length?btn('+ Общая задача','addCommonTask()'):'')
+let bar=load?btn('ⓘ Как считается загрузка?', 'loadInfo()')+'<label><input id="includeRoutine" type="checkbox" '+(includeRoutine?'checked':'')+' onchange="toggleRoutine(this)">Учитывать внепроектную занятость</label>' : [tree?'+ Задача':'+ Добавить',...(gantt?['+ Проект']:[]),gantt?'Изменить':'Редактировать','Удалить'].map(cmd).join('')
+if(page===2)bar=btn('+ Линейка','manageLines()')+cmd('+ Проект')+(productLibrary.length?btn('+ Общая задача','addCommonTask()'):'<button disabled title="Сначала создайте линейку">+ Общая задача</button>')+bar
+if(tree)bar+=btn('Свернуть','foldedLines=new Set([0,...productLibrary.map(x=>x[0])]);closed=roots.filter(hasChildren);sel=-1;draw()','plain')+btn('Проекты','foldedLines=new Set(productLibrary.map(x=>-x[0]));closed=roots.filter(hasChildren);sel=-1;draw()','plain')+btn('Развернуть','foldedLines.clear();closed=[];draw()','plain')
+
 if(page==1)bar+='<input placeholder="Поиск по справочнику" oninput="document.querySelectorAll(\'tbody tr\').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(this.value.toLowerCase()))"><em></em>'+cmd('Создать задачу из шаблона')+btn('Предпросмотр проекта','previewProject()')
 if(tree&&productLibrary.length)bar+='<select aria-label="Линейка продукции" style="max-width:175px" onchange="selectedLine=+this.value;sel=-1;draw()">'+lineOptions(selectedLine,'Все линейки')+'</select>'
 if(page===2)bar+=btn('Сохранить как типовой проект','saveAsProject()')
@@ -281,8 +282,9 @@ if(load){
 bar=btn('Численность','openStaffing()')+btn('Отчёт','openReport()','primary')+bar
 bar='<div class="modes" role="group" aria-label="Вид загрузки">'+['Обычный','Heatmap','Графики'].map((x,i)=>'<button aria-pressed="'+(loadMode===i)+'" onclick="switchLoad('+i+')">'+x+'</button>').join('')+'</div>'+bar
 axis=ticks.map(d=>'<th class="'+(+d<=today&&today<+d+(daily()?1:7)*day?'current':'')+'" style="text-align:center">'+(daily()?['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][d.getUTCDay()]:'№ '+week(d))+'<br>'+d.toLocaleDateString('ru',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'})+'</th>').join('')
-body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+num(capacityFor(j,daily()))+' ч</small></td>'+ticks.map(d=>{
-const w=week(d),a=daily()?dayHours(d):weeklyHours(d),h=j===names.length?a.reduce((x,y)=>x+y,0):a[j],p=loadPercent(h,j,daily())
+const tickHours=ticks.map(d=>daily()?dayHours(d):weeklyHours(d))
+body=[...names,'Итого по отделу'].map((name,j)=>'<tr><td><b>'+name+'</b>　<small>'+num(capacityFor(j,daily()))+' ч</small></td>'+ticks.map((d,k)=>{
+const w=week(d),a=tickHours[k],h=j===names.length?a.reduce((x,y)=>x+y,0):a[j],p=loadPercent(h,j,daily())
 const tone=p>100?'#db5649':p>80?'#df9f24':'#22a285'
 const click=' onclick="detail('+j+','+Number(d)+','+h+')" title="'+name+' · '+(daily()?d.toLocaleDateString('ru',{timeZone:'UTC'}):'№ '+w)+' · '+num(h)+' ч · '+loadLabel(p)+'"'
 const start='<td class="heat '+['normal','heatmap','plot'][loadMode]+'"'+click+' style="--tone:'+tone+';'
@@ -339,7 +341,7 @@ if(load&&loadMode===0){
  $('.workspace').insertAdjacentHTML('beforebegin','<div id="summary"'+(showSummary?'':' hidden')+'></div>')
 }
 if(load&&loadMode===2){
- $('article').textContent='Пунктир на уровне 100% — индивидуальная норма сотрудника. Нажмите на имя в легенде, чтобы скрыть или вернуть линию.'
+ $('article').textContent='Пунктир — 100% нормы. Наведите на столбец, чтобы увидеть часы. Для перемещения перетащите график.'
  graph(ticks)
 }
 if(gantt){
@@ -435,6 +437,8 @@ function detail(j,first,h){
  const isDay=daily(), cap=isDay&&new Date(first).getUTCDay()%6===0?0:capacityFor(j,isDay)
  const owner=employees[j]?.[0], parents=new Set(tasks.map(task=>task[3]))
  const parts=[]
+ const extra=routinePeriod(first,j,isDay)
+ if(extra)parts.push('<li>Внепроектная занятость · '+num(extra)+' ч</li>')
  for(const [id,name,employee,parent,start,finish,hours] of tasks){
   if(parents.has(id)||(owner!==undefined&&owner!==employee))continue
   let total=0
@@ -617,6 +621,7 @@ async function refreshDatabase(){
  projectLines=data.assignments||{}
  if(!productLibrary.some(([id])=>id===selectedLine))selectedLine=0
  activityYears=data.activities||{}
+ includeRoutine=!!data.includeRoutine
  annualFunds=data.funds||{}
  projectLibrary=data.projects
  taskSources=data.sources

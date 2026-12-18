@@ -146,12 +146,23 @@ class DesktopAPI:
         self._path = path
         self._ready = ready
         self._version = version
+        self._routine_flag = Path(path).with_suffix(".include-routine")
         self._initialized = Event()
         self._notice = None
+
+    def set_routine_mode(self, enabled):
+        try:
+            if enabled:
+                self._routine_flag.touch()
+            else:
+                self._routine_flag.unlink(missing_ok=True)
+        except OSError:
+            return "Не удалось сохранить режим загрузки в папке базы."
 
     def load(self):
         result = dict(_data(self._path), version=self._version, notice=self._notice)
         self._notice = None
+        result["includeRoutine"] = self._routine_flag.is_file()
         return result
 
     def manage_data(self, action):

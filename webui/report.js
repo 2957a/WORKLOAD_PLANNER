@@ -5,7 +5,7 @@ const num=n=>displayNumber.format(n)
 const hoursText=n=>num(n)+' ч'
 const percent=v=>num(v*100)+'%'
 const modeNames=['Сводка','По дням','По неделям','По месяцам']
-const note='Норма берётся из карточки сотрудника. Перегрузка и резерв суммируются отдельно по рабочим дням.'
+const reportNote=()=>typeof includeRoutine!=='undefined' && includeRoutine ? 'Включена внепроектная занятость. Резерв и перегрузка рассчитаны по рабочим дням.' : 'Норма берётся из карточки сотрудника. Перегрузка и резерв суммируются отдельно по рабочим дням.'
 function reportData(from,to,ids,mode,only=false){
  const a=Date.parse(from),b=Date.parse(to)
  if(!ids.length)throw Error('Выберите хотя бы одного сотрудника.')
@@ -107,7 +107,7 @@ async function makePDF(r,PDF,font){
  if(r.mode)table('Детализация',r.detail,true)
  if(r.taskRows.length)table('Проекты и задачи',[...r.taskRows,['Итого','','',r.total[0]]],false,true)
  const count=p.getNumberOfPages()
- for(let i=1;i<=count;i++){p.setPage(i);rect(36,H-40,W-72,1,'#DAE3EF');txt(note,36,H-23,8,muted);txt(i+' / '+count,W-36,H-23,9,muted,'right')}
+ for(let i=1;i<=count;i++){p.setPage(i);rect(36,H-40,W-72,1,'#DAE3EF');txt(reportNote(),36,H-23,8,muted);txt(i+' / '+count,W-36,H-23,9,muted,'right')}
  return p.output('arraybuffer')
 }
 async function makeExcel(r,Excel){
@@ -124,7 +124,7 @@ async function makeExcel(r,Excel){
     c.alignment={vertical:'middle',horizontal:typeof c.value==='number'?'right':'left',indent:1}
    })
   }
-  ;['Загрузка сотрудников   /   '+name,r.title,note,'Workload Planner'].forEach((v,i)=>{
+  ;['Загрузка сотрудников   /   '+name,r.title,reportNote(),'Workload Planner'].forEach((v,i)=>{
    const row=sh.addRow([v]);sh.mergeCells(i+1,1,i+1,headers.length);style(row,i?'#FFFFFF':soft,i?muted:ink,!i,i?10:16)
   })
   style(sh.addRow(headers),ink,'#FFFFFF',true,10)
@@ -158,7 +158,7 @@ function openReport(){
  <div class="rline"><label>С<input type="date" name="from" value="${saved.from}"></label><label>По<input type="date" name="to" value="${saved.to}"></label><label>Детализация<select name="mode">${options(modeNames,modeNames[saved.mode])}</select></label></div>
  <h3>Сотрудники</h3><div class="rline">${names.map((n,i)=>'<label><input type="checkbox" name="emp" value="'+i+'" '+(saved.ids.includes(i)?'checked':'')+'>'+n+'</label>').join('')}</div>
  <label style="margin:18px 0"><input type="checkbox" name="only" ${saved.only?'checked':''}>В детализации показать только периоды с перегрузкой</label>
- <div id="rSummary" aria-live="polite"></div><p><small>${note}</small></p>
+ <div id="rSummary" aria-live="polite"></div><p><small>${reportNote()}</small></p>
  <div class="rline"><button value="pdf">Скачать PDF</button><button class="primary" value="xlsx">Скачать Excel</button></div><div id="rStatus" role="status"></div></form>`
  const form=$('#reportForm'),buttons=form.querySelectorAll('button[value]'),status=$('#rStatus')
  function update(){
