@@ -77,7 +77,7 @@ function staffingPlan(start, end) {
     if (!groups.has(id))
       groups.set(id, { projects: new Set(), hours: 0, done: 0 });
     const group = groups.get(id);
-    group.projects.add(root);
+    if (!commonTasks.has(root)) group.projects.add(root);
     group.hours += hours;
     group.done += (hours * (executionRecords[rowIds[i]]?.progress || 0)) / 100;
     plan += hours;

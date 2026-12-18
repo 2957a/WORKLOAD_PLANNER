@@ -164,7 +164,7 @@ function colorSample(color) {
 
 function saveAsProject() {
   const first = group(sel);
-  if (first === undefined || !rows[sel]) {
+  if (first === undefined || !rows[sel] || commonTasks.has(rowIds[first])) {
     show("<h2>Выберите проект или его задачу</h2>");
     return;
   }
@@ -206,11 +206,15 @@ function editProject(p) {
   f.title.value = p?.name ?? "";
   const read = checklist($("#composition"), p?.ids ?? []);
 }
-function taskAction(action, template = null, preset = null) {
+function addCommonTask() {
+  taskAction("+ Задача", null, null, true);
+}
+
+function taskAction(action, template = null, preset = null, shared = false) {
   const adding = action.startsWith("+"),
     project = action === "+ Проект";
   const byId = new Map(tasks.map((t) => [t[0], t]));
-  const selected = template || project ? null : byId.get(rowIds[sel]);
+  const selected = shared || template || project ? null : byId.get(rowIds[sel]);
   const old = adding ? null : selected;
   if (!adding && !old) return show("<h2>Выберите задачу в таблице</h2>");
   if (!employees.length) return show("<h2>Сначала добавьте сотрудника</h2>");
@@ -225,19 +229,21 @@ function taskAction(action, template = null, preset = null) {
     while (t?.[3] != null) t = byId.get(t[3]);
     return t;
   };
+  const fixed = old && projectLines[old[0]];
+  const common = shared || commonTasks.has(old?.[0]);
   const initial = old ? byId.get(old[3]) : selected;
   let steps = [],
     norm = template;
   const f = editor(
-    project ? "Новый проект" : adding ? "Новая задача" : "Изменить задачу",
+    common ? "Общая задача линейки" : project ? "Новый проект" : adding ? "Новая задача" : "Изменить задачу",
     (project
       ? '<label>Шаблон проекта<select name="preset"></select></label><div id="composition"></div>'
       : adding
         ? '<label>Типовая задача<input name="query" type="search" placeholder="Поиск по №, названию или категории"></label><div id="norms" class="checklist"></div>'
         : "") +
-      (project || (old && old[3] == null)
+      (shared || project || (old && old[3] == null)
         ? '<label>Линейка продукции<select name="line">' +
-          lineOptions(projectLines[old?.[0]]) +
+          lineOptions(fixed || (project || shared ? selectedLine : 0)) +
           "</select></label>"
         : "") +
       '<label>Название<input name="title" required></label><div class="fields"><label>Исполнитель<select name="owner"></select></label><label>Цвет задачи<input type="color" name="color"></label>' +
@@ -248,6 +254,18 @@ function taskAction(action, template = null, preset = null) {
     save,
   );
   for (const [id, name] of employees) f.owner.add(new Option(name, id));
+  if (fixed) f.line.disabled = true;
+  if (fixed || shared) {
+    for (const field of [f.find, f.parent]) field.closest("label").style.display = "none";
+    if (shared) {
+      f.line.options[0].remove();
+      f.line.onchange = () => {
+        const owner = lineSettings[f.line.value]?.[0];
+        if (owner) f.owner.value = owner;
+      };
+      f.line.onchange();
+    }
+  }
   if (old || initial) f.owner.value = (old || initial)[2];
   f.title.value = old?.[1] ?? "";
   f.start.value = old?.[4] ?? isoDate(localDay());
@@ -445,6 +463,7 @@ function taskAction(action, template = null, preset = null) {
         +f.line.value || null,
       );
       if (!result.error) {
+        foldedLines.clear();
         selectedLine = 0;
         page = 3;
         closed = [];
@@ -457,7 +476,7 @@ function taskAction(action, template = null, preset = null) {
     if (f.find?.value && !f.root.value)
       return "Проект не найден. Уточните поиск или очистите его.";
     if (b < a) return "Окончание раньше начала.";
-    const parent = project ? null : +f.parent.value || null;
+    const parent = project || fixed || shared ? null : +f.parent.value || null;
     const children = old ? tasks.filter((t) => t[3] === old[0]) : [];
     const shift = !!(
       children.length &&
@@ -476,6 +495,14 @@ function taskAction(action, template = null, preset = null) {
     )
       return false;
     const warnings = [];
+    const lineId = +f.line?.value || projectLines[root(byId.get(parent))?.[0]];
+    if (lineId && (common || commonTasks.has(root(byId.get(parent))?.[0]))) {
+      const plan = linePlan(lineId);
+      if ((plan.manual && a < plan.manual) || (plan.projects.length && b > plan.last)) {
+        if (!confirm("Задача выходит за сроки линейки. Сохранить с отклонением?")) return false;
+      }
+    }
+    if (common && !lineId) return "Выберите линейку.";
     if (parent && (a < byId.get(parent)[4] || b > byId.get(parent)[5]))
       warnings.push(f.title.value);
     for (const child of children)
@@ -505,6 +532,7 @@ function taskAction(action, template = null, preset = null) {
       {
         expected: tasks,
         line: +f.line?.value || null,
+        common,
         shift,
         color: f.color.value,
         template: norm,
@@ -540,10 +568,21 @@ function manageLines() {
     "Линейки продукции",
     '<label>Линейка<select name="key">' +
       lineOptions(0, "+ Новая линейка") +
-      '</select></label><label>Название<input name="title" maxlength="100" required></label><button name="removeLine" type="button" hidden>Удалить линейку</button>',
-    () => window.pywebview.api.save_line(+f.key.value || null, f.title.value),
+      '</select></label><label>Название<input name="title" maxlength="100" required></label><label>Ответственный<select name="leader"><option value="">Не назначен</option></select></label><label>Начало вручную (пусто — автоматически)<input type="date" name="manual"></label><button name="removeLine" type="button" hidden>Удалить линейку</button>',
+    () => {
+      const plan = linePlan(+f.key.value);
+      if (plan.last && f.manual.value > plan.last) return "Начало позже окончания линейки.";
+      if (plan.shared.some(t => t[4] < f.manual.value) &&
+          !confirm("Общие задачи начнутся раньше линейки. Сохранить?")) return false;
+      return window.pywebview.api.save_line(+f.key.value || null, f.title.value,
+        {owner: +f.leader.value || null, start: f.manual.value || null});
+    },
   );
+  for (const [id,name] of employees) f.leader.add(new Option(name,id));
   f.key.onchange = () => {
+    const [owner,start] = lineSettings[f.key.value] || [];
+    f.leader.value = owner || "";
+    f.manual.value = start || "";
     f.title.value =
       productLibrary.find(([id]) => id === +f.key.value)?.[1] || "";
     f.removeLine.hidden = !+f.key.value;

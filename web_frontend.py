@@ -51,6 +51,9 @@ def _data(db_path):
             db.execute("SELECT id,name FROM product_lines"),
             key=lambda r: r[1].casefold(),
         )
+        settings_by_line = {i: (owner, start) for i, owner, start in
+                            db.execute("SELECT line,owner,start FROM line_settings")}
+        common = [r[0] for r in db.execute("SELECT task FROM common_tasks")]
         assignments = dict(db.execute("SELECT project,line FROM project_lines"))
         employees, tasks = snapshot(db)
         from planner import ordered_tasks
@@ -114,6 +117,8 @@ def _data(db_path):
         "funds": funds,
         "activities": routines,
         "lines": lines,
+        "lineSettings": settings_by_line,
+        "common": common,
         "assignments": assignments,
         "colors": task_colors,
         "sources": sources,
@@ -272,13 +277,25 @@ class DesktopAPI:
         except sqlite3.Error:
             return "Не удалось сохранить данные."
 
-    def save_line(self, key, name):
+    def save_line(self, key, name, details=None):
         from planner import connect
 
         try:
             with closing(connect(self._path)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
-                return product_lines.save(db, key, name)
+                if details and details.get("start"):
+                    from datetime import date
+                    try:
+                        date.fromisoformat(details["start"])
+                    except ValueError:
+                        return "Проверьте дату начала."
+                error = product_lines.save(db, key, name)
+                if error or name is None or details is None:
+                    return error
+                if key is None:
+                    key = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+                db.execute("INSERT OR REPLACE INTO line_settings VALUES (?,?,?)",
+                           (key, details.get("owner"), details.get("start")))
         except sqlite3.Error:
             return "Не удалось изменить линейку. Обновите данные."
 
@@ -540,6 +557,10 @@ class DesktopAPI:
                 rows = snapshot(db)[1]
                 if options and options.get("expected") != [list(t) for t in rows]:
                     return "Задачи изменились. Обновите данные."
+                product_lines.ensure(db)
+                assigned = db.execute("SELECT line FROM project_lines WHERE project=?", (key,)).fetchone()
+                if assigned and (parent is not None or (options or {}).get("line", assigned[0]) != assigned[0]):
+                    return "Нельзя изменить принадлежность к линейке."
                 task_id = key
                 if key is None:
                     if template_id is not None:
@@ -580,10 +601,12 @@ class DesktopAPI:
                     (*values, key),
                 ).rowcount:
                     return "Задача уже удалена."
-                if parent is not None or (options and "line" in options):
+                if not assigned and options and options.get("line") and parent is None:
                     product_lines.assign(
-                        db, task_id, None if parent is not None else options["line"]
+                        db, task_id, options["line"]
                     )
+                    if options.get("common"):
+                        db.execute("INSERT INTO common_tasks VALUES (?)", (task_id,))
                 if options:
                     if key is not None and options.get("shift"):
                         old = next(t for t in rows if t[0] == key)

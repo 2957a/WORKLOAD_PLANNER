@@ -47,7 +47,7 @@ class Projects(unittest.TestCase):
             ),
         )
         self.assertEqual(self.api.load()["tasks"], data["tasks"])
-        self.assertIsNone(
+        self.assertTrue(
             self.api.save_task(
                 *data["tasks"][0][:6], str(data["tasks"][0][6]),
                 options={
@@ -57,6 +57,29 @@ class Projects(unittest.TestCase):
                 }
             )
         )
+        self.assertEqual(self.api.load()["assignments"], {root: line})
+        self.assertIsNone(self.api.remove_task(root))
+        self.assertIsNone(self.api.save_line(line, None))
+
+    def test_common_task(self):
+        details = {"owner": 1, "start": "2027-01-01"}
+        self.assertIsNone(self.api.save_line(None, "Зима", details))
+        data = self.api.load()
+        line = data["lines"][0][0]
+        self.assertEqual(data["lineSettings"][line], (1, "2027-01-01"))
+        options = {"line": line, "common": True, "expected": [], "color": "#2177df"}
+        self.assertIsNone(self.api.save_task(
+            None, "Концепция", 1, None, "2027-01-04", "2027-01-08", "40", options=options
+        ))
+        data = self.api.load()
+        key, = data["common"]
+        self.assertEqual(data["assignments"][key], line)
+        self.assertIsNone(self.api.save_task(
+            None, "Эскиз", 1, key, "2027-01-04", "2027-01-05", "20"
+        ))
+        self.assertEqual([r[4] for r in self.api.load()["rows"]], [0, 20])
+        self.assertIsNone(self.api.remove_task(key))
+        self.assertEqual(self.api.load()["common"], [])
         self.assertIsNone(self.api.save_line(line, None))
 
     def test_roundtrip(self):

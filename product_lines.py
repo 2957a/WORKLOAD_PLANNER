@@ -10,6 +10,13 @@ def ensure(db):
         line INTEGER NOT NULL REFERENCES product_lines(id) ON DELETE RESTRICT)""")
 
 
+    db.execute("""CREATE TABLE IF NOT EXISTS line_settings(
+        line INTEGER PRIMARY KEY REFERENCES product_lines(id) ON DELETE CASCADE,
+        owner INTEGER REFERENCES employees(id) ON DELETE SET NULL, start TEXT)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS common_tasks(
+        task INTEGER PRIMARY KEY REFERENCES project_lines(project) ON DELETE CASCADE)""")
+
+
 def assign(db, project, line):
     ensure(db)
     db.execute("DELETE FROM project_lines WHERE project=?", (project,))
@@ -21,7 +28,7 @@ def save(db, key, name):
     ensure(db)
     if name is None and key is not None:
         if db.execute("SELECT 1 FROM project_lines WHERE line=?", (key,)).fetchone():
-            return "Сначала перенесите проекты в другую линейку или снимите привязку."
+            return "Линейка содержит проекты или общие задачи."
         db.execute("DELETE FROM product_lines WHERE id=?", (key,))
         return
     name = name.strip()

@@ -248,6 +248,23 @@ def verify(path, source):
         click("Графики")
         drag()
         assert not errors, errors
+        click("Задачи")
+        click("+ Общая задача")
+        p.select_option("[name=line]", label="Линейка тест")
+        p.fill("[name=title]", "Общая проверка")
+        p.fill("[name=start]", root[4])
+        p.fill("[name=finish]", root[5])
+        click("Сохранить")
+        saved()
+        assert api.load()["common"]
+        click("Развернуть")
+        assert "Общая проверка" in p.inner_text("tbody")
+        p.locator("tbody tr").filter(has_text="Общие задачи линейки").first.click()
+        assert "Общая проверка" not in p.inner_text("tbody")
+        click("Диаграмма Ганта")
+        click("Развернуть")
+        assert "Общая проверка" in p.inner_text("tbody")
+        assert not errors, errors
         browser.close()
         print("Web UI OK")
 
