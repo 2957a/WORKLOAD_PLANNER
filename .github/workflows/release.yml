@@ -42,6 +42,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: portable
@@ -52,4 +53,5 @@ jobs:
           sha256sum -c *.sha256
           args=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${args[@]}" *.zip *.sha256
+          python release_notes.py "$GITHUB_REF_NAME" > release-notes.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file release-notes.txt "${args[@]}" *.zip *.sha256

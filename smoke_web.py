@@ -83,7 +83,8 @@ def verify(path, source):
         assert not errors, errors
         assert VERSION in p.inner_text("footer")
         p.get_by_role("button", name="Управление данными").click()
-        assert p.locator("dialog [data-action]").count() == 5
+        assert p.locator("dialog [data-action]").count() == 3
+        assert p.locator("dialog [data-exchange]").count() == 2
         p.get_by_role("button", name="Закрыть", exact=True).click()
 
         def click(t):
@@ -270,7 +271,8 @@ def verify(path, source):
         assert not p.locator('#chartPan rect[fill="#f3b44c"]').count()
         assert not errors, errors
         click("Задачи")
-        click("+ Общая задача")
+        click("Создать")
+        p.locator('[data-create-kind="common"]').click()
         p.select_option("[name=line]", label="Линейка тест")
         p.fill("[name=title]", "Общая проверка")
         p.fill("[name=start]", root[4])

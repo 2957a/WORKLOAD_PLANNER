@@ -286,3 +286,63 @@ dialog input[type="color"]::-webkit-color-swatch {
 nav {overflow-x:auto;white-space:nowrap}
 .activities td:nth-child(2) {white-space:normal;min-width:180px;overflow-wrap:anywhere}
 .activities th,.activities td {padding:6px 10px}
+dialog.data-panel [data-action],dialog.data-panel [data-exchange]{display:block;width:100%;margin:8px 0;box-sizing:border-box}
+dialog.data-panel .data-panel-footer{display:flex;justify-content:flex-end;margin-top:16px}
+dialog.data-panel .data-panel-footer button{margin:0}
+/* ReUI destructive-inspired actions for closing and cancelling dialogs. */
+button.dismiss-action, dialog.data-panel .data-panel-footer button.dismiss-action {
+  background: #dc2626;
+  border: 1px solid #dc2626;
+  color: #fff;
+  border-radius: 8px;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+button.dismiss-action:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #fff;
+}
+button.dismiss-action:focus-visible { outline: 2px solid #dc2626; outline-offset: 3px; }
+button.dismiss-action:disabled { opacity: .5; cursor: not-allowed; }
+button .action-icon{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:18px;height:18px;margin-right:7px;flex:none;pointer-events:none}
+button .action-icon svg{display:block;width:17px;height:17px}
+button .action-icon-tile{width:26px;height:26px;border-radius:7px;background:#e8f1ff;color:#2563d5}
+button .action-icon-danger.action-icon-tile{background:#fde9e8;color:#c83c35}
+button.primary .action-icon-tile,button.dismiss-action .action-icon-tile{background:#ffffff30;color:inherit}
+nav button .action-icon{margin-right:6px}
+.create-choice>p{color:#657895;margin:8px 0 18px;font-size:13px}
+.create-choice-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.create-choice-options button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:6px;min-height:86px;margin:0;padding:13px;white-space:normal}
+.create-choice-options button small{color:#657895;font-size:12px;font-weight:400;line-height:1.35}
+.create-choice-options button:disabled{opacity:.55;cursor:not-allowed}
+.create-choice-footer{display:flex;justify-content:flex-end;margin-top:18px}
+.create-choice-footer button{margin:0}
+.timeline-card h3{margin:20px 0 14px;font-size:14px;color:#243f65}
+.card-timeline{list-style:none;padding:0;margin:0 0 16px 7px}
+.timeline-item{position:relative;padding:0 0 18px 22px;border-left:2px solid #dce5f1}
+.timeline-item:last-child{border-left-color:transparent;padding-bottom:0}
+.timeline-dot{position:absolute;left:-7px;top:3px;width:12px;height:12px;border:2px solid #aebed2;border-radius:50%;background:#fff}
+.timeline-done .timeline-dot{background:#159875;border-color:#159875}.timeline-active .timeline-dot{background:#3072dc;border-color:#3072dc}
+.timeline-item strong,.timeline-item small,.timeline-item span:not(.timeline-dot){display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.timeline-item strong{font-size:13px;margin:3px 0}.timeline-item span:not(.timeline-dot),.timeline-item small{font-size:12px;color:#657895}
+.timeline-card{width:360px;flex-shrink:0;max-width:45%;}
+.timeline-card h3{text-align:center}
+.timeline-columns{display:grid;grid-template-columns:1fr 1fr;gap:14px;text-align:center;color:#526682;font-size:12px;margin:0 0 12px}
+.timeline-comparison{margin:0;list-style:none;padding:0}
+.timeline-comparison-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:14px}
+.timeline-comparison-name{grid-column:1/-1;font-weight:600;font-size:13px;overflow-wrap:anywhere;margin:0 0 8px}
+.timeline-comparison-cell{position:relative;min-width:0;margin-left:6px;padding:0 0 20px 14px;border-left:2px solid #dce5f1}
+.timeline-comparison-row:last-child .timeline-comparison-cell{border-left-color:transparent;padding-bottom:0}
+.timeline-comparison-cell small,.timeline-comparison-cell span:not(.timeline-dot){display:block;font-size:12px;color:#657895;line-height:1.4;overflow-wrap:anywhere}
+.timeline-comparison-cell span:not(.timeline-dot){margin-top:4px}
+.period-editor{display:block;border:1px solid #dfe7f3;border-radius:10px;padding:12px;margin:12px 0}
+.period-person{display:grid;grid-template-columns:2fr 1fr auto auto;gap:8px;align-items:end;margin:8px 0}.period-person button{margin:0}.period-person label{min-width:0}.period-person select,.period-person input{width:100%}
+.toolbar-menu{position:relative;display:inline-block}
+.toolbar-menu>summary{list-style:none;cursor:pointer;background:white;border:1px solid #dbe3ee;border-radius:8px;padding:8px 13px;font-weight:500;white-space:nowrap}
+.toolbar-menu>summary::-webkit-details-marker{display:none}
+.toolbar-menu>summary::after{content:'⌄';margin-left:8px}
+.toolbar-menu>summary:hover{background:#edf4ff;color:#2865d4}
+.toolbar-menu>summary.toolbar-create{background:#2865d4;border-color:#2865d4;color:white}
+.toolbar-menu>summary.toolbar-disabled{opacity:.5;pointer-events:none;cursor:default}
+.toolbar-menu-list{position:absolute;z-index:20;top:calc(100% + 5px);left:0;min-width:215px;padding:5px;background:white;border:1px solid #dbe3ee;border-radius:10px;box-shadow:0 10px 24px #172f5426}
+.toolbar-menu-list button{display:block;width:100%;margin:0;text-align:left;border:0;background:transparent;white-space:nowrap}

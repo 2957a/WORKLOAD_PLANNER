@@ -56,6 +56,9 @@ def _data(db_path):
         common = [r[0] for r in db.execute("SELECT task FROM common_tasks")]
         assignments = dict(db.execute("SELECT project,line FROM project_lines"))
         employees, tasks = snapshot(db)
+        import task_assignments
+        task_periods = task_assignments.read(db)
+        profiles = {r[0]: dict(zip(("role", "team", "color", "note", "archived"), r[1:])) for r in db.execute("SELECT employee,role,team,color,note,archived FROM employee_profiles")}
         from planner import ordered_tasks
 
         ordered_tasks(tasks)
@@ -72,6 +75,17 @@ def _data(db_path):
             else []
         )
     names = {row[0]: (i, row[1], row[2]) for i, row in enumerate(employees)}
+    for key, periods in task_periods.items():
+        period_people = [a for p in periods for a in p['assignments']]
+        if period_people and key in records:
+            record = records[key]
+            starts = [date.fromisoformat(a['actual_start']) for a in period_people if a['actual_start']]
+            finishes = [date.fromisoformat(a['actual_finish']) for a in period_people if a['actual_finish']]
+            spent = [a['actual_hours'] for a in period_people if a['actual_hours'] is not None]
+            records[key] = record._replace(start=min(starts) if starts else None,
+                finish=max(finishes) if len(finishes) == len(period_people) else None,
+                progress=round(sum(a['progress'] for a in period_people) / len(period_people)),
+                spent=sum(spent) if spent else None)
     origin = date(2026, 12, 1)
     rows, roots, row_ids = [], [], []
     children = {}
@@ -127,6 +141,8 @@ def _data(db_path):
         "roots": roots,
         "capacities": [e[2] for e in employees],
         "employees": employees,
+        "task_periods": task_periods,
+        "employee_profiles": profiles,
         "tasks": tasks,
         "row_ids": row_ids,
         "links": links,
@@ -164,6 +180,34 @@ class DesktopAPI:
         self._notice = None
         result["includeRoutine"] = self._routine_flag.is_file()
         return result
+
+    def exchange_data(self, action, sections=None, replace=False):
+        import webview
+        import data_exchange
+        try:
+            if action not in ('import', 'export'):
+                return 'Неизвестная операция.'
+            if action == 'export':
+                data_exchange.selection(sections)
+            params = dict(file_types=('JSON (*.json)',))
+            if action == 'export':
+                params['save_filename'] = 'workload-data.json'
+            paths = webview.windows[0].create_file_dialog(webview.OPEN_DIALOG if action == 'import' else webview.SAVE_DIALOG, **params)
+            if not paths:
+                return None
+            target = Path(paths if isinstance(paths, str) else paths[0])
+            if target.suffix.lower() != '.json':
+                return 'Выберите файл .json.'
+            if action == 'export':
+                data_exchange.export_data(self._path, target, sections)
+                return 'Экспорт сохранён — ' + str(target)
+            data_exchange.read_data(target)
+            if self._path.exists():
+                catalog_io.backup(self._path)
+            count = data_exchange.import_data(self._path, target, replace=replace)
+            return f'Данные импортированы. Записей: {count}.'
+        except (ValueError, OSError, sqlite3.Error) as error:
+            return str(error)
 
     def manage_data(self, action):
         import os
@@ -487,40 +531,108 @@ class DesktopAPI:
             return "Не удалось сохранить выполнение."
         return None
 
-    def save_employee(self, key, name, capacity):
-        from planner import connect, number
-
+    def save_periods(self, key, periods):
+        from planner import connect
+        import task_assignments
         try:
-            capacity = number(capacity)
-            name = name.strip()
-            if not name or not math.isfinite(capacity) or not 0 < capacity <= 168:
-                return "Укажите имя и норму от 0 до 168 часов."
             with closing(connect(self._path)) as db, db:
-                if key is None:
-                    db.execute(
-                        "INSERT INTO employees(name,capacity) VALUES (?,?)",
-                        (name, capacity),
-                    )
-                elif not db.execute(
-                    "UPDATE employees SET name=?,capacity=? WHERE id=?",
-                    (name, capacity, key),
-                ).rowcount:
-                    return "Сотрудник уже удалён."
-        except (ValueError, sqlite3.Error):
-            return "Не удалось сохранить сотрудника. Проверьте норму и доступ к базе."
+                db.execute('BEGIN IMMEDIATE')
+                if not db.execute('SELECT 1 FROM tasks WHERE id=?', (key,)).fetchone():
+                    return 'Задача уже удалена.'
+                if db.execute('SELECT 1 FROM tasks WHERE parent=? LIMIT 1', (key,)).fetchone():
+                    return 'Периоды исполнителей задаются для конечных задач без подзадач.'
+                previous = db.execute('SELECT employee FROM tasks WHERE id=?', (key,)).fetchone()[0]
+                existing = db.execute('SELECT 1 FROM task_periods WHERE task=? LIMIT 1', (key,)).fetchone()
+                fact = db.execute('SELECT started,ended,spent,progress,reason FROM execution WHERE task=?', (key,)).fetchone()
+                if not existing and fact and (fact[0] is not None or fact[2] is not None or fact[3]):
+                    return 'Для задачи уже введён общий факт. Сначала сохраните его отдельно: перенос общего факта на конкретный период пока не поддерживается.'
+                task_assignments.replace(db, key, periods)
+        except (ValueError, KeyError, TypeError, sqlite3.Error) as error:
+            return str(error) or 'Не удалось сохранить периоды.'
+        return None
+
+    def save_period_fact(self, period, employee, fields):
+        from planner import connect
+        from date_picker import display
+        try:
+            data = dict(fields)
+            for field in ('start', 'finish'):
+                if data[field]: data[field] = display(date.fromisoformat(data[field]))
+            start, finish, progress, spent, reason = execution.values(data, date.today())
+            with closing(connect(self._path)) as db, db:
+                result=db.execute('UPDATE period_assignments SET actual_start=?,actual_finish=?,progress=?,actual_hours=?,reason=? WHERE period=? AND employee=?',
+                    (start.isoformat() if start else None, finish.isoformat() if finish else None, progress, spent, reason, period, employee))
+                if not result.rowcount: return 'Назначение уже изменено. Обновите данные.'
+        except (ValueError, KeyError, sqlite3.Error) as error:
+            return str(error) or 'Не удалось сохранить факт.'
+        return None
+
+    def save_employee(self, key, name, capacity, role='', team='', color='#3072dc', note='', archived=0):
+        from planner import connect
+        import employee_data
+        try:
+            fields = employee_data.values(name, capacity, role, team, color, note, archived)
+            with closing(connect(self._path)) as db, db:
+                employee_data.save(db, key, fields)
+        except (ValueError, TypeError, sqlite3.Error) as error:
+            return str(error)
         return None
 
     def remove_employee(self, key):
-        from planner import connect
+        """Compatibility entry point: archive without deleting history."""
+        return self.archive_employee(key, 1)
 
+    def delete_employee(self, key):
+        from planner import connect
         try:
             with closing(connect(self._path)) as db, db:
-                db.execute("DELETE FROM employees WHERE id=?", (key,))
-        except sqlite3.IntegrityError:
-            return "Перед удалением назначьте задачи сотрудника другому исполнителю."
+                db.execute('BEGIN IMMEDIATE')
+                if db.execute('SELECT 1 FROM tasks WHERE employee=? LIMIT 1', (key,)).fetchone():
+                    return 'Сотрудник назначен на задачи. Сначала переназначьте их или используйте архив.'
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='line_settings'").fetchone():
+                    if db.execute('SELECT 1 FROM line_settings WHERE owner=? LIMIT 1', (key,)).fetchone():
+                        return 'Сотрудник отвечает за линейку. Сначала смените ответственного или используйте архив.'
+                if not db.execute('DELETE FROM employees WHERE id=?', (key,)).rowcount:
+                    return 'Сотрудник уже удалён.'
         except sqlite3.Error:
-            return "Не удалось удалить сотрудника."
+            return 'Не удалось удалить сотрудника.'
         return None
+
+    def archive_employee(self, key, archived):
+        from planner import connect
+        try:
+            if archived not in (0, 1):
+                return 'Некорректный статус.'
+            with closing(connect(self._path)) as db, db:
+                db.execute('INSERT INTO employee_profiles(employee,archived) VALUES (?,?) ON CONFLICT(employee) DO UPDATE SET archived=excluded.archived', (key, archived))
+        except sqlite3.Error:
+            return 'Не удалось изменить статус сотрудника.'
+        return None
+
+    def employee_csv(self, action):
+        from planner import connect
+        import employee_data
+        import webview
+        try:
+            if action not in ('import', 'export'):
+                return 'Неизвестная операция.'
+            params = dict(file_types=('CSV (*.csv)',))
+            if action == 'export':
+                params['save_filename'] = 'employees.csv'
+            paths = webview.windows[0].create_file_dialog(webview.OPEN_DIALOG if action == 'import' else webview.SAVE_DIALOG, **params)
+            if not paths:
+                return None
+            path = Path(paths if isinstance(paths, str) else paths[0])
+            if path.suffix.lower() != '.csv':
+                return 'Выберите файл с расширением .csv.'
+            with closing(connect(self._path)) as db:
+                if action == 'export':
+                    employee_data.export_csv(db, path)
+                    return 'Список сотрудников экспортирован.'
+                count = employee_data.import_csv(db, path)
+                return f'Импортировано сотрудников: {count}.'
+        except (OSError, UnicodeError, ValueError, sqlite3.Error) as error:
+            return str(error)
 
     def save_task(
         self,
@@ -566,6 +678,10 @@ class DesktopAPI:
             with closing(connect(self._path)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 rows = snapshot(db)[1]
+                if key is not None and db.execute('SELECT 1 FROM task_periods WHERE task=? LIMIT 1', (key,)).fetchone():
+                    previous = next((t for t in rows if t[0] == key), None)
+                    if previous and ((start.isoformat(), finish.isoformat()) != (previous[4], previous[5]) or employee != previous[2] or hours != previous[6]):
+                        return 'Сроки и исполнители этой задачи задаются в окне «Периоды и исполнители».'
                 if options and options.get("expected") != [list(t) for t in rows]:
                     return "Задачи изменились. Обновите данные."
                 product_lines.ensure(db)
@@ -633,6 +749,33 @@ class DesktopAPI:
             return "Проверьте даты, часы, исполнителя и родительскую задачу."
         return None
 
+    def move_task(self, key, delta):
+        from planner import connect
+        from datetime import date, timedelta
+        try:
+            delta = int(delta)
+            if not -3650 <= delta <= 3650 or not delta:
+                return 'Укажите смещение от 1 до 3650 дней.'
+            with closing(connect(self._path)) as db, db:
+                rows = db.execute('SELECT id,parent,start,finish FROM tasks').fetchall()
+                by_parent = {}
+                for row in rows: by_parent.setdefault(row[1], []).append(row)
+                root = next((r for r in rows if r[0] == int(key)), None)
+                if not root: return 'Задача уже удалена.'
+                ids=[]; pending=[root]
+                while pending:
+                    row=pending.pop(); ids.append(row[0]); pending.extend(by_parent.get(row[0], []))
+                for task_id in ids:
+                    row=db.execute('SELECT start,finish FROM tasks WHERE id=?',(task_id,)).fetchone()
+                    start=date.fromisoformat(row[0])+timedelta(days=delta)
+                    finish=date.fromisoformat(row[1])+timedelta(days=delta)
+                    db.execute('UPDATE tasks SET start=?,finish=? WHERE id=?',(start.isoformat(),finish.isoformat(),task_id))
+                    db.execute('UPDATE task_periods SET start=date(start, ?),finish=date(finish, ?) WHERE task=?', (f'{delta:+d} days', f'{delta:+d} days', task_id))
+                db.execute('UPDATE execution SET baseline_start=date(baseline_start, ?), baseline_finish=date(baseline_finish, ?) WHERE task IN (%s)' % ','.join('?'*len(ids)), (f'{delta:+d} days', f'{delta:+d} days', *ids))
+        except (ValueError, sqlite3.Error):
+            return 'Не удалось сдвинуть сроки задачи.'
+        return None
+
     def save_template(self, key, name, category, count, unit, hours, note, color):
         from planner import connect, number
         from timeline import valid_color
@@ -687,6 +830,7 @@ class DesktopAPI:
         return None
 
     def ready(self):
+        logging.getLogger("pywebview").info("HTML interface ready: version=%s", self._version)
         if self._ready is not None:
             temporary = self._ready.with_suffix(".tmp")
             temporary.write_text(self._version, encoding="utf-8")

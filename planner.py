@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from contextlib import contextmanager, closing
 from collections import defaultdict
-import sqlite3, os, datetime as dt
+import sqlite3, os, datetime as dt, csv
 from pathlib import Path
 
 D = dt.date
@@ -26,8 +26,12 @@ def connect(path):
         tpl.migrate(
             db,
             path,
-            """CREATE TABLE IF NOT EXISTS employees(id INTEGER PRIMARY KEY,name TEXT NOT NULL,capacity REAL NOT NULL CHECK(capacity>0)); CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,name TEXT NOT NULL,employee INTEGER NOT NULL REFERENCES employees(id),parent INTEGER REFERENCES tasks(id) ON DELETE CASCADE,start TEXT NOT NULL,finish TEXT NOT NULL,hours REAL NOT NULL CHECK(hours>=0));""",
+            """CREATE TABLE IF NOT EXISTS employees(id INTEGER PRIMARY KEY,name TEXT NOT NULL,capacity REAL NOT NULL CHECK(capacity>0)); CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,name TEXT NOT NULL,employee INTEGER NOT NULL REFERENCES employees(id),parent INTEGER REFERENCES tasks(id) ON DELETE CASCADE,start TEXT NOT NULL,finish TEXT NOT NULL,hours REAL NOT NULL CHECK(hours>=0)); CREATE TABLE IF NOT EXISTS employee_profiles(employee INTEGER PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT '',team TEXT NOT NULL DEFAULT '',color TEXT NOT NULL DEFAULT '#3072dc',note TEXT NOT NULL DEFAULT '',archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)));""",
         )
+        db.execute("CREATE TABLE IF NOT EXISTS employee_profiles(employee INTEGER PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT '',team TEXT NOT NULL DEFAULT '',color TEXT NOT NULL DEFAULT '#3072dc',note TEXT NOT NULL DEFAULT '',archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)))")
+        import task_assignments
+        task_assignments.ensure(db)
+        db.commit()
         return db
     except Exception:
         db.close()
@@ -392,8 +396,8 @@ class App(tk.Tk):
         self.tabs.pack(fill="both", expand=True, padx=10, pady=5)
         self.et = self.make_table(
             "Сотрудники",
-            ("name", "capacity"),
-            ("Сотрудник", "Часов / неделю"),
+            ("name", "capacity", "role", "team", "note", "status"),
+            ("Сотрудник", "Часов / неделю", "Должность", "Отдел / команда", "Комментарий", "Статус"),
             self.edit_employee,
             self.delete_employee,
         )
@@ -1020,12 +1024,16 @@ class App(tk.Tk):
                     b, text=text, command=lambda value=state: self.expand(value)
                 ).pack(side="left", padx=4)
         tree.tag_configure("stripe", background="#f4f7fb")
+        tree.tag_configure("archived", foreground="#8a96a8")
         if catalog:
             ttk.Label(b, text="Поиск").pack(side="left", padx=(16, 4))
             ttk.Entry(b, textvariable=self.search, width=22).pack(side="left")
             ttk.Button(
                 b, text="Предпросмотр проекта", command=self.preview_project
             ).pack(side="right")
+        if title == "Сотрудники":
+            ttk.Button(b, text="Импорт", command=self.import_employees).pack(side="left", padx=(14, 4))
+            ttk.Button(b, text="Экспорт", command=self.export_employees).pack(side="left")
 
         def double(event):
             region = tree.identify_region(event.x, event.y)
@@ -1502,6 +1510,7 @@ class App(tk.Tk):
     def edit_employee(self, i):
         expected = self.rows
         old = next((e for e in expected[0] if e[0] == i), (None, "", 40))
+        profile = self.db.execute("SELECT role,team,color,note,archived FROM employee_profiles WHERE employee=?", (i,)).fetchone() or ("", "", "#3072dc", "", 0)
 
         def save(v):
             n = v["name"].strip()
@@ -1513,36 +1522,77 @@ class App(tk.Tk):
                     self.db.execute(
                         "UPDATE employees SET name=?,capacity=? WHERE id=?", (n, c, i)
                     )
+                    employee_id = i
                 else:
-                    self.db.execute(
+                    cur = self.db.execute(
                         "INSERT INTO employees(name,capacity) VALUES (?,?)", (n, c)
                     )
+                    employee_id = cur.lastrowid
+                self.db.execute(
+                    "INSERT INTO employee_profiles(employee,role,team,color,note,archived) VALUES (?,?,?,?,?,?) ON CONFLICT(employee) DO UPDATE SET role=excluded.role,team=excluded.team,color=excluded.color,note=excluded.note,archived=excluded.archived",
+                    (employee_id, v["role"].strip(), v["team"].strip(), v["color"], v["note"].strip(), int(v["archived"] == "Архив")),
+                )
 
         self.dialog(
             "Сотрудник",
             [
                 ("name", "ФИО", old[1], None),
                 ("capacity", "Часов в неделю", old[2], None),
+                ("role", "Должность / роль", profile[0], None),
+                ("team", "Отдел / команда", profile[1], None),
+                ("color", "Цвет", profile[2], None),
+                ("note", "Комментарий", profile[3], None),
+                ("archived", "Статус", "Архив" if profile[4] else "Активен", ("Активен", "Архив")),
             ],
             save,
         )
 
     def delete_employee(self, i):
         expected = self.rows
-        if any(t[2] == i for t in expected[1]):
-            messagebox.showwarning(
-                "Удаление", "Сначала переназначьте или удалите задачи сотрудника."
-            )
-            return
+        current = self.db.execute("SELECT archived FROM employee_profiles WHERE employee=?", (i,)).fetchone()
+        archived = bool(current and current[0])
 
         def remove():
             with write(self.db, expected):
-                self.db.execute("DELETE FROM employees WHERE id=?", (i,))
+                self.db.execute("INSERT INTO employee_profiles(employee,archived) VALUES (?,?) ON CONFLICT(employee) DO UPDATE SET archived=excluded.archived", (i, 0 if archived else 1))
 
-        if messagebox.askyesno("Удаление", "Удалить сотрудника?") and self.apply_change(
+        action = "разархивировать" if archived else "архивировать"
+        if messagebox.askyesno("Сотрудник", f"{action.capitalize()} сотрудника?") and self.apply_change(
             remove, self
         ):
             self.refresh()
+
+    def export_employees(self):
+        target = filedialog.asksaveasfilename(parent=self, title="Экспорт сотрудников", defaultextension=".csv", filetypes=(("CSV", "*.csv"), ("Все файлы", "*.*")))
+        if not target:
+            return
+        rows = self.db.execute("SELECT e.name,e.capacity,p.role,p.team,p.color,p.note,p.archived FROM employees e LEFT JOIN employee_profiles p ON p.employee=e.id ORDER BY e.name,e.id")
+        with open(target, "w", newline="", encoding="utf-8-sig") as stream:
+            writer = csv.writer(stream, delimiter=";")
+            writer.writerow(("ФИО", "Часов в неделю", "Должность", "Отдел", "Цвет", "Комментарий", "Архив"))
+            writer.writerows((name, cap, role or "", team or "", color or "#3072dc", note or "", archived or 0) for name, cap, role, team, color, note, archived in rows)
+
+    def import_employees(self):
+        source = filedialog.askopenfilename(parent=self, title="Импорт сотрудников", filetypes=(("CSV", "*.csv"), ("Все файлы", "*.*")))
+        if not source:
+            return
+        with open(source, newline="", encoding="utf-8-sig") as stream:
+            records = list(csv.DictReader(stream, delimiter=";"))
+        expected = self.rows
+        with write(self.db, expected):
+            for row in records:
+                name = (row.get("ФИО") or "").strip()
+                if not name:
+                    continue
+                cap = number(row.get("Часов в неделю") or "40")
+                found = self.db.execute("SELECT id FROM employees WHERE name=?", (name,)).fetchone()
+                if found:
+                    employee_id = found[0]
+                    self.db.execute("UPDATE employees SET capacity=? WHERE id=?", (cap, employee_id))
+                else:
+                    employee_id = self.db.execute("INSERT INTO employees(name,capacity) VALUES (?,?)", (name, cap)).lastrowid
+                self.db.execute("INSERT INTO employee_profiles(employee,role,team,color,note,archived) VALUES (?,?,?,?,?,?) ON CONFLICT(employee) DO UPDATE SET role=excluded.role,team=excluded.team,color=excluded.color,note=excluded.note,archived=excluded.archived", (employee_id, row.get("Должность", ""), row.get("Отдел", ""), row.get("Цвет", "#3072dc"), row.get("Комментарий", ""), int(row.get("Архив", "0") in ("1", "да", "Да", "true", "True"))))
+        self.refresh()
 
     def task_menu(self, event):
         if event.widget == self.tt:
@@ -1895,6 +1945,7 @@ class App(tk.Tk):
                 self.destroy()
             return
         self.rows = es, ts
+        profiles = {row[0]: row[1:] for row in self.db.execute("SELECT employee,role,team,color,note,archived FROM employee_profiles")}
         self.filter_catalog()
         tn = {t[0]: t[1] for t in ts}
         parents = {t[3] for t in ts}
@@ -1904,12 +1955,13 @@ class App(tk.Tk):
         for tree in (self.et, self.tt):
             tree.delete(*tree.get_children())
         for idx, e in enumerate(es):
+            role, team, color, note, archived = profiles.get(e[0], ("", "", "#3072dc", "", 0))
             self.et.insert(
                 "",
                 "end",
                 iid=str(e[0]),
-                values=e[1:],
-                tags=("stripe",) if idx % 2 else (),
+                values=e[1:] + (role, team, note, "Архив" if archived else "Активен"),
+                tags=("stripe", "archived") if archived and idx % 2 else ("archived",) if archived else ("stripe",) if idx % 2 else (),
             )
         for idx, (t, d) in enumerate(ordered):
             tags = ["stripe"] if idx % 2 else []

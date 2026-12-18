@@ -7,7 +7,7 @@ const ExcelJS = require('./vendor/exceljs.min.js')
 async function main() {
   const script = fs.readFileSync(path.join(__dirname, 'report.js'), 'utf8')
   const create = new Function('names', 'day', 'dayHours', 'capacityFor', 'employees', 'tasks',
-    script + '\nreturn {reportData, makePDF, makeExcel, hoursText, percent}')
+    'const plannedAssignments = task => [{employee: task[2], start: task[4], finish: task[5], hours: task[6]}];\n' + script + '\nreturn {reportData, makePDF, makeExcel, hoursText, percent}')
   const context = create(['Иванова'], 86400000, () => [6], () => 5, [[1,'Иванова',25]], [
     [1,'Проект',1,null,'2026-12-14','2026-12-18',0],
     [2,'Задача',1,1,'2026-12-14','2026-12-18',30],

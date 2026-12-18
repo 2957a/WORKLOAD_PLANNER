@@ -206,6 +206,29 @@ function editProject(p) {
   f.title.value = p?.name ?? "";
   const read = checklist($("#composition"), p?.ids ?? []);
 }
+function openCreateDialog() {
+  modal.innerHTML = `<div class="create-choice"><h2>Что создать?</h2>
+    <p>Выберите элемент, который хотите добавить.</p>
+    <div class="create-choice-options">
+      <button type="button" data-create-kind="line"><strong>Линейка</strong><small>Объединяет проекты и общие задачи</small></button>
+      <button type="button" data-create-kind="project"><strong>Проект</strong><small>Проект в составе линейки</small></button>
+      <button type="button" data-create-kind="common" ${productLibrary.length ? '' : 'disabled'}><strong>Общая задача</strong><small>${productLibrary.length ? 'Работа, относящаяся ко всей линейке' : 'Сначала создайте линейку'}</small></button>
+      <button type="button" data-create-kind="task"><strong>Задача</strong><small>Задача в проекте или отдельная задача</small></button>
+    </div><div class="create-choice-footer"><button type="button" data-create-cancel>Отмена</button></div></div>`;
+  modal.querySelector('[data-create-cancel]').onclick = () => modal.close();
+  for (const button of modal.querySelectorAll('[data-create-kind]')) {
+    button.onclick = () => {
+      const kind = button.dataset.createKind;
+      modal.close();
+      if (kind === 'line') manageLines();
+      else if (kind === 'project') taskAction('+ Проект');
+      else if (kind === 'common') addCommonTask();
+      else taskAction('+ Задача');
+    };
+  }
+  modal.showModal();
+}
+
 function addCommonTask() {
   taskAction("+ Задача", null, null, true);
 }

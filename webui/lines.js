@@ -1,4 +1,4 @@
-let lineSettings = {}, commonTasks = new Set(), foldedLines = new Set();
+let lineSettings = {}, commonTasks = new Set(), foldedLines = new Set(), selectedTimelineLine = null;
 const lineOffset = iso => (Date.parse(iso) - Date.UTC(2026,11,1))/86400000 + 1;
 
 function linePlan(id, source=tasks) {
@@ -12,6 +12,7 @@ function linePlan(id, source=tasks) {
 }
 
 function toggleLine(key) {
+  selectedTimelineLine=key>0?key:null;
   if (!foldedLines.delete(key)) foldedLines.add(key);
   sel=-1;
   draw();

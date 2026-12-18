@@ -12,6 +12,7 @@ export type GithubGraphAmbientEffect = "none" | "tide" | "drift" | "twinkle";
 export type GithubContribution = {
   date: string;
   count: number;
+  percent?: number;
   level?: number;
 };
 
@@ -136,7 +137,7 @@ export function buildContributionWeeks(
           : explicitLevel!
         : fallbackLevel(count, maxCount);
 
-    cells.push({ date: key, count, level });
+    cells.push({ date: key, count, level, percent: contribution?.percent });
   }
 
   return Array.from({ length: Math.ceil(cells.length / 7) }, (_, index) =>
@@ -178,7 +179,7 @@ function formatContributionLabel(contribution: GithubContributionCell): string {
     month: "short",
     day: "numeric",
   }).format(dateFromISO(contribution.date) ?? new Date());
-  return `${date} · ${contribution.count.toLocaleString("ru",{maximumFractionDigits:1})} ч · ${Math.round(contribution.count*12.5)}%`;
+  return `${date} · ${contribution.count.toLocaleString("ru",{maximumFractionDigits:1})} ч · ${Math.round(contribution.percent ?? 0)}%`;
 }
 
 function getCellDelay(

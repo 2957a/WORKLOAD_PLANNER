@@ -64,15 +64,18 @@ function staffingPlan(start, end) {
     root;
   rows.forEach(([, , a, b, rate], i) => {
     if (rootIndices.has(i)) root = rowIds[i];
-    if (!rate) return;
-    const first = Math.max(+stamp(a), start),
-      last = Math.min(+stamp(b), end);
-    if (last < first) return;
+    if (!rate && !taskPeriods[rowIds[i]]?.length) return;
+    const task=tasks.find(t=>t[0]===rowIds[i]);
+    const assignments=task?plannedAssignments(task):[{start:new Date(+stamp(a)).toISOString().slice(0,10),finish:new Date(+stamp(b)).toISOString().slice(0,10),hours:rate}];
+    for(const assignment of assignments){
+    const first = Math.max(Date.parse(assignment.start), start),
+      last = Math.min(Date.parse(assignment.finish), end);
+    if (last < first) continue;
     const hours =
       ((weekdays[(last - start) / day + 1] - weekdays[(first - start) / day]) *
-        rate) /
+        assignment.hours) /
       5;
-    if (!hours) return;
+    if (!hours) continue;
     const id = projectLines[root] || 0;
     if (!groups.has(id))
       groups.set(id, { projects: new Set(), hours: 0, done: 0 });
@@ -81,6 +84,7 @@ function staffingPlan(start, end) {
     group.hours += hours;
     group.done += (hours * (executionRecords[rowIds[i]]?.progress || 0)) / 100;
     plan += hours;
+    }
   });
   return { plan, groups, days: weekdays.at(-1) };
 }

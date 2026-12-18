@@ -22,7 +22,9 @@ def verify(archive):
     with zipfile.ZipFile(archive) as source:
         version = json.loads(source.read(updater.MANIFEST))["version"]
     expected = archive.with_suffix(".zip.sha256").read_text().split()[0]
-    with tempfile.TemporaryDirectory(prefix="workload-update-test-") as directory:
+    # WebView2 can briefly retain profile cache files after its parent exits.
+    # A locked disposable cache must not invalidate the verified update.
+    with tempfile.TemporaryDirectory(prefix="workload-update-test-", ignore_cleanup_errors=True) as directory:
         root = Path(directory)
         profile = root / "Profile"
         app = root / "App"

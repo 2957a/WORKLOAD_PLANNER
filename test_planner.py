@@ -118,13 +118,16 @@ class PlannerTests(unittest.TestCase):
 
     def test_delete(self):
         p.App.delete_employee(self.app, 1)
-        self.box.showwarning.assert_called_once()
+        self.assertEqual(self.db.execute('SELECT archived FROM employee_profiles WHERE employee=1').fetchone(), (1,))
+        self.assertEqual(len(self.app.rows[1]), 3)
         p.App.delete_task(self.app, 2)
         self.assertIn("снова", self.box.askyesno.call_args.args[1])
         self.assertEqual(len(self.app.rows[1]), 1)
         p.App.delete_task(self.app, 1)
         p.App.delete_employee(self.app, 1)
-        self.assertEqual(p.snapshot(self.db), ([], []))
+        self.assertEqual(self.db.execute('SELECT archived FROM employee_profiles WHERE employee=1').fetchone(), (0,))
+        self.assertEqual(len(p.snapshot(self.db)[0]), 1)
+        self.assertEqual(p.snapshot(self.db)[1], [])
 
     def test_input(self):
         save = self.form(p.App.edit_task, 3)

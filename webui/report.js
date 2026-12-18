@@ -32,17 +32,21 @@ function reportData(from,to,ids,mode,only=false){
  const selected=new Set(ids.map(index=>employees[index][0]))
  const ownerById=new Map(employees.map(row=>[row[0],row[1]]))
  const taskRows=[]
- for(const [id,name,owner,parent,start,finish,hours] of tasks){
-  if(parents.has(id)||!selected.has(owner)||!hours)continue
-  const first=Date.parse(start),last=Date.parse(finish)
-  const planned=dates.filter(t=>t>=first&&t<=last).length*hours/5
+ for(const task of tasks){
+  const [id,name,owner,parent]=task;
+  if(parents.has(id))continue
+  for(const assignment of plannedAssignments(task)){
+  if(!selected.has(assignment.employee)||!assignment.hours)continue
+  const first=Date.parse(assignment.start),last=Date.parse(assignment.finish)
+  const planned=dates.filter(t=>t>=first&&t<=last).length*assignment.hours/5
   if(!planned)continue
   let project=byId.get(parent)
   while(project?.[3]!=null&&byId.has(project[3]))project=byId.get(project[3])
   const root=project?.[0]??id
   const line=typeof projectLines==='undefined'?null:productLibrary.find(l=>l[0]===projectLines[root])
   const title=project?.[1]??(line?name:'Без проекта')
-  taskRows.push([line?line[1]+' / '+title:title,name,ownerById.get(owner),planned])
+  taskRows.push([line?line[1]+' / '+title:title,name,ownerById.get(assignment.employee),planned])
+  }
  }
  const buckets=new Map()
  if(mode)for(const t of dates){

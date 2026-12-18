@@ -1,0 +1,277 @@
+{
+  "format": "WorkloadPlanner.data/1",
+  "version": "1.1.0-beta.0.3.2",
+  "created": "2026-12-17T11:29:01.586973+00:00",
+  "sections": [
+    "employees",
+    "catalog",
+    "lines",
+    "tasks",
+    "execution",
+    "annual"
+  ],
+  "tables": {
+    "employees": {
+      "columns": [
+        "id",
+        "name",
+        "capacity"
+      ],
+      "rows": [
+        [
+          1,
+          "Анна Примерова",
+          40.0
+        ],
+        [
+          2,
+          "Иван Тестов",
+          30.0
+        ],
+        [
+          3,
+          "Ольга Образцова",
+          20.0
+        ]
+      ]
+    },
+    "employee_profiles": {
+      "columns": [
+        "employee",
+        "role",
+        "team",
+        "color",
+        "note",
+        "archived"
+      ],
+      "rows": [
+        [
+          1,
+          "Конструктор",
+          "КБ",
+          "#3072dc",
+          "Вымышленный сотрудник для проверки",
+          0
+        ],
+        [
+          2,
+          "Технолог",
+          "Технологи",
+          "#159b91",
+          "Вымышленный сотрудник для проверки",
+          0
+        ],
+        [
+          3,
+          "Руководитель",
+          "КБ",
+          "#8167cf",
+          "Вымышленный сотрудник для проверки",
+          0
+        ]
+      ]
+    },
+    "task_templates": {
+      "columns": [
+        "id",
+        "name",
+        "category",
+        "amount",
+        "unit",
+        "hours",
+        "note",
+        "color"
+      ],
+      "rows": [
+        [
+          1,
+          "Разработка чертежей",
+          "КД",
+          5,
+          "Рабочие дни",
+          20.0,
+          "Демонстрационный норматив",
+          "#3072dc"
+        ]
+      ]
+    },
+    "project_templates": {
+      "columns": [
+        "id",
+        "name",
+        "dynamic"
+      ],
+      "rows": [
+        [
+          1,
+          "Базовый проект",
+          1
+        ]
+      ]
+    },
+    "project_steps": {
+      "columns": [
+        "project",
+        "template"
+      ],
+      "rows": []
+    },
+    "product_lines": {
+      "columns": [
+        "id",
+        "name"
+      ],
+      "rows": [
+        [
+          1,
+          "Учебная линейка"
+        ]
+      ]
+    },
+    "tasks": {
+      "columns": [
+        "id",
+        "name",
+        "employee",
+        "parent",
+        "start",
+        "finish",
+        "hours"
+      ],
+      "rows": [
+        [
+          1,
+          "Демонстрационный проект",
+          1,
+          null,
+          "2026-12-14",
+          "2026-12-18",
+          0.0
+        ],
+        [
+          2,
+          "Разработка чертежей",
+          1,
+          1,
+          "2026-12-14",
+          "2026-12-18",
+          20.0
+        ]
+      ]
+    },
+    "task_norms": {
+      "columns": [
+        "task",
+        "source_id",
+        "name",
+        "category",
+        "amount",
+        "unit",
+        "hours",
+        "note",
+        "color"
+      ],
+      "rows": []
+    },
+    "task_colors": {
+      "columns": [
+        "task",
+        "color"
+      ],
+      "rows": []
+    },
+    "task_links": {
+      "columns": [
+        "predecessor",
+        "successor"
+      ],
+      "rows": []
+    },
+    "project_lines": {
+      "columns": [
+        "project",
+        "line"
+      ],
+      "rows": [
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "execution": {
+      "columns": [
+        "task",
+        "baseline_start",
+        "baseline_finish",
+        "started",
+        "ended",
+        "progress",
+        "spent",
+        "reason"
+      ],
+      "rows": [
+        [
+          1,
+          "2026-12-14",
+          "2026-12-18",
+          null,
+          null,
+          0,
+          null,
+          ""
+        ],
+        [
+          2,
+          "2026-12-14",
+          "2026-12-18",
+          "2026-12-14",
+          null,
+          25,
+          4.0,
+          "Тестовый пример"
+        ]
+      ]
+    },
+    "annual_staffing": {
+      "columns": [
+        "year",
+        "gross",
+        "vacation",
+        "sick",
+        "routine"
+      ],
+      "rows": [
+        [
+          2027,
+          1972.0,
+          160.0,
+          40.0,
+          0.5
+        ]
+      ]
+    },
+    "routine_activities": {
+      "columns": [
+        "year",
+        "position",
+        "title",
+        "low",
+        "high",
+        "frequency",
+        "period"
+      ],
+      "rows": [
+        [
+          2027,
+          0,
+          "Планёрка",
+          15.0,
+          30.0,
+          1.0,
+          0
+        ]
+      ]
+    }
+  }
+}
