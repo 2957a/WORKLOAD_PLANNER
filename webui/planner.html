@@ -24,6 +24,8 @@ dialog.report{width:620px;padding:24px 28px}.report h3{font-size:14px;margin:20p
 #loadPan tr>:first-child{position:sticky;left:0;z-index:2;background:white;box-shadow:2px 0 5px #152b4c12;width:218px}
 #loadPan th:first-child{background:#f8fafd}#loadPan.dragging *{cursor:grabbing!important}
 #loadPan th{padding:0 3px}
+article button.filters-active{background:#dcecff;color:#193e70;border-color:#aac8ea}
+article button.filters-active:hover{background:#cfe3fc}
 </style>
 <header><svg xmlns="http://www.w3.org/2000/svg" width="370" height="236" viewBox="90 4 370 236">
 <path fill="#ffc328" d="M95 236V196L127 163 123 126 134 97 122 99 141 68 219 19 299 21 267 39 266 73 277 44 350 8 414 46 441 34 445 46 435 64 441 78 439 98 456 125 442 137 418 128 407 132 351 118 338 78 337 140 311 159 300 194 302 226H312V236H267L254 169 274 102 246 155 219 158 212 130 207 158 183 186 129 219V226H140V236Z M374 69L383 53 394 48 404 59 399 42 391 39 379 44Z M175 206L195 195 214 175 222 218H232V229H187Z M348 137L405 149 413 182 433 218H443V229H398L360 172Z" fill-rule="evenodd"/>
@@ -82,6 +84,15 @@ function rolling(view,origin,step,pixels,initial,update){
  view.addEventListener('pointerup',sync)
  view.addEventListener('lostpointercapture',sync)
  sync()
+}
+function resetTreeFilters(){
+ selectedLine=0
+ filter=-1
+ draw()
+}
+function clearEmployeeFilter(){
+ filter=-1
+ draw()
 }
 function filters(){show('<h2>Исполнитель</h2>'+['Все сотрудники',...names].map((x,i)=>btn(x,'filter='+(i-1)+';modal.close();draw()')).join(''))}
 function check(k,t,v){return '<label><input type=checkbox '+(v?'checked':'')+' onchange="'+k+'=this.checked;draw()">'+t+'</label>'}
@@ -234,11 +245,13 @@ if(page===5)return libraryPage()
 if(page===6)return activityPage()
 let gantt=page==3,load=page==4,chart=gantt||load,tree=gantt||page==2
 let bar=load?btn('ⓘ Как считается загрузка?', 'loadInfo()')+'<label><input id="includeRoutine" type="checkbox" '+(includeRoutine?'checked':'')+' onchange="toggleRoutine(this)">Учитывать внепроектную занятость</label>' : [tree?'+ Задача':'+ Добавить',...(gantt?['+ Проект']:[]),gantt?'Изменить':'Редактировать','Удалить'].map(cmd).join('')
+if(gantt&&filter>=0)bar+=btn('Исполнитель: '+names[filter]+' ×','clearEmployeeFilter()')
 if(page===2)bar=btn('+ Линейка','manageLines()')+cmd('+ Проект')+(productLibrary.length?btn('+ Общая задача','addCommonTask()'):'<button disabled title="Сначала создайте линейку">+ Общая задача</button>')+bar
 if(tree)bar+=btn('Свернуть','foldedLines=new Set([0,...productLibrary.map(x=>x[0])]);closed=roots.filter(hasChildren);sel=-1;draw()','plain')+btn('Проекты','foldedLines=new Set(productLibrary.map(x=>-x[0]));closed=roots.filter(hasChildren);sel=-1;draw()','plain')+btn('Развернуть','foldedLines.clear();closed=[];draw()','plain')
 
 if(page==1)bar+='<input placeholder="Поиск по справочнику" oninput="document.querySelectorAll(\'tbody tr\').forEach(r=>r.hidden=!r.innerText.toLowerCase().includes(this.value.toLowerCase()))"><em></em>'+cmd('Создать задачу из шаблона')+btn('Предпросмотр проекта','previewProject()')
 if(tree&&productLibrary.length)bar+='<select aria-label="Линейка продукции" style="max-width:175px" onchange="selectedLine=+this.value;sel=-1;draw()">'+lineOptions(selectedLine,'Все линейки')+'</select>'
+if(tree)bar+=btn('Сбросить все фильтры','resetTreeFilters()','plain')
 if(page===2)bar+=btn('Сохранить как типовой проект','saveAsProject()')
 if(chart)bar+='<em></em>'+btn('Сегодня','goToday()')+btn('‹','move(-1)')+'<select onchange="setScale(this.selectedIndex-1)">'+options(['День',...scales],daily()?'День':scales[scale])+'</select>'+btn('›','move(1)')+btn('−','zoom(1)')+btn('+','zoom(-1)')
 const span=[1,3,6,12][scale],m=Math.floor(month/span)*span,step=load||scale?7:1
@@ -277,6 +290,14 @@ let heads=[['Сотрудник','Часов / неделю'],['№','Типов
 if(gantt)heads=['<div class=gridname><span>Задача / Исполнитель</span>Начало <b>Дней</b></div>'.replace('Начало ','<b>Начало</b>')]
 const cells=(a,t='td')=>a.map(x=>'<'+t+'>'+x+'</'+t+'>').join('')
 const taskMap=new Map(tasks.map(t=>[t[0],t]))
+const hiddenByParent=new Map()
+if(gantt&&filter>=0){
+ const parents=new Set(tasks.map(t=>t[3]))
+ for(const [id,,employee,parent] of tasks){
+  if(parent!=null&&!parents.has(id)&&employee!==employees[filter]?.[0])
+   hiddenByParent.set(parent,(hiddenByParent.get(parent)||0)+1)
+ }
+}
 let body=''
 if(load){
 bar=btn('Численность','openStaffing()')+btn('Отчёт','openReport()','primary')+bar
@@ -329,13 +350,17 @@ title='<div class=gridname><span>'+indent+(g?(closed.includes(i)?'▸':'▾'):'�
 content='<td class=name>'+title+'</td><td class=track data-row="'+i+'" title="'+name+' · '+fmtTask(a)+'–'+fmtTask(b)+(g?'':' · '+pct+'%')+'" style="--w:'+100/n+'%">'+shade+(g?rect(a,b,taskColors[rowIds[i]]||'#129b85',name.split(' ·')[0]):compare&&actual?rect(asOffset(actual.baseline),asOffset(actual.deadline),'#c7dcff','','height:7px;top:29%')+(startActual!==null?rect(startActual,finishActual,actual.finish?'#16836b':'#3072dc','','height:11px;top:66%'):''):rect(a,b,'linear-gradient(90deg,#3068ce '+pct+'%,'+(taskColors[rowIds[i]]||'#699af0')+' '+pct+'%)',scale?'':pct+'%'))+outside+bounds(a,b)+delay(b)+line(false)+'</td>'
 }else content=cells(page==1?[i,name,'Проектирование',5+' дн.',40,40,'—']:[title,names[j],escapeText(taskMap.get(taskMap.get(rowIds[i])?.[3])?.[1]||'—'),fmtTask(a),fmtTask(b),g?'—':num(rows[i][4])])
 body+='<tr class="'+(sel==i?'selected':g?'group':'')+'" onclick="pick('+i+')">'+content+'</tr>'
+const hidden=hiddenByParent.get(rowIds[i])
+if(hidden&&!closed.includes(i)){
+ body+='<tr class="filtered-tasks"><td class="name">Скрыто фильтром: '+hidden+'　'+btn('Показать все задачи','clearEmployeeFilter()')+'</td><td></td></tr>'
+}
 })
 let side=''
 if(gantt&&card){let r=rows[sel];side='<aside><small>КАРТОЧКА ЗАДАЧИ</small><h2>'+(r?r[0]:'Выберите задачу')+'</h2>'+(r?btn('Внести факт','editExecution()')+btn('Зависимости','editLinks()')+'<hr>Исполнитель<p><b>'+names[r[1]]+'</b></p>Плановые сроки<p><b>'+fmtTask(r[2])+' — '+fmtTask(r[3])+'</b></p><hr>'+rows[group(sel)][0]:'')+'</aside>'}
 let legend=load&&loadMode===0?bandTitles:load?['До 80%','81–100%','Выше 100%']:compare?['Исходный план','В работе','Завершено']:['Проект','Задача','Выполненная часть']
 let palette=load&&loadMode===0?bands:load?['#69bf9b','#e6ac35','#e36350']:compare?['#c7dcff','#3072dc','#16836b']:['#129b85','#699af0','#3068ce']
 if(gantt){legend.push('Линейка','Общие задачи','Отставание','За границами');palette.push('#28559b','#8064bd','#d95353','#bd4527')}
-$('main').innerHTML='<section>'+bar+'</section><div class=workspace><div class=scroll><table class="'+((gantt?'dg ':'')+(compact&&chart?'compact':''))+'" style="min-width:'+(gantt?450+n*27:0)+'px"><thead><tr>'+cells(heads,'th')+(chart?axis:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+side+'</div><article>'+(chart?legend.map((x,i)=>'<span><i style="background:'+palette[i]+'"></i>'+x+'</span>').join('')+'　<span style="color:#bf4238">│ Сегодня</span><em></em>'+(gantt?check('card','Карточка',card)+check('compare','План — Факт',compare)+btn(filter<0?'Фильтры':names[filter],'filters()'):'')+check('compact','Компактно',compact):'')+'</article>'
+$('main').innerHTML='<section>'+bar+'</section><div class=workspace><div class=scroll><table class="'+((gantt?'dg ':'')+(compact&&chart?'compact':''))+'" style="min-width:'+(gantt?450+n*27:0)+'px"><thead><tr>'+cells(heads,'th')+(chart?axis:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+side+'</div><article>'+(chart?legend.map((x,i)=>'<span><i style="background:'+palette[i]+'"></i>'+x+'</span>').join('')+'　<span style="color:#bf4238">│ Сегодня</span><em></em>'+(gantt?check('card','Карточка',card)+check('compare','План — Факт',compare)+btn(filter<0?'Фильтры':names[filter],'filters()',filter>=0||selectedLine?'filters-active':''):'')+check('compact','Компактно',compact):'')+'</article>'
 if(load&&loadMode===0){
  $('section').insertAdjacentHTML('beforeend',check('showSummary','Сводка',showSummary))
  $('.workspace').insertAdjacentHTML('beforebegin','<div id="summary"'+(showSummary?'':' hidden')+'></div>')
@@ -627,7 +652,9 @@ async function refreshDatabase(){
  taskSources=data.sources
  taskColors=data.colors
  $('#build').textContent='v'+data.version
+ const selectedEmployee=employees[filter]?.[0]
  employees=data.employees
+ filter=employees.findIndex(e=>e[0]===selectedEmployee)
  tasks=data.tasks
  catalog=data.catalog
  executionRecords=data.execution

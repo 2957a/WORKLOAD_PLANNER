@@ -173,6 +173,14 @@ def verify(path, source):
         assert api.load()["projects"][-1]["name"] == "Проект проверки"
         click("Диаграмма Ганта")
         click("Сегодня")
+        click("Проекты")
+        project_row = p.locator(".dg td.name").filter(has_text="Проект проверки").first
+        child_row = p.locator(f'.dg [data-row="{p.evaluate("id=>rowIds.indexOf(id)", children[0][0])}"]')
+        assert not child_row.count()
+        project_row.click()
+        assert child_row.count(), (errors, p.evaluate("({closed,filter,sel})"))
+        project_row.click()
+        assert not child_row.count()
         assert p.inner_text(".axis .today b") == p.evaluate(
             "new Date().toLocaleDateString('ru',{day:'numeric',month:'numeric'})"
         )
@@ -277,6 +285,54 @@ def verify(path, source):
         click("Диаграмма Ганта")
         click("Развернуть")
         assert "Общая проверка" in p.inner_text("tbody")
+        assert not errors, errors
+        assert api.save_employee(None, "Другой исполнитель", "40") is None
+        p.evaluate("refreshDatabase()")
+        click("Фильтры")
+        click("Другой исполнитель")
+        click("Проекты")
+        project_row.click()
+        assert not child_row.count()
+        assert "Скрыто фильтром" in p.inner_text("tbody")
+        click("Показать все задачи")
+        assert child_row.count()
+        assert not p.locator(".filtered-tasks").count()
+        click("Свернуть")
+        p.locator(".dg td.name").filter(has_text="Линейка тест").first.click()
+        project_row.locator("svg").click()
+        assert child_row.count()
+        project_row.locator("svg").click()
+        assert not child_row.count()
+        p.locator(".dg .track .bar").filter(has_text="Проект проверки").first.click()
+        assert child_row.count()
+        assert not errors, errors
+        assert api.save_line(None, "Вторая линейка") is None
+        p.evaluate("refreshDatabase()")
+        indicator = p.locator("article button.filters-active")
+        reset = p.get_by_role("button", name="Сбросить все фильтры", exact=True)
+        assert not indicator.count()
+        p.get_by_label("Линейка продукции", exact=True).select_option(label="Линейка тест")
+        assert indicator.inner_text() == "Фильтры"
+        reset.click()
+        for tab in ("Диаграмма Ганта", "Задачи"):
+            click("Фильтры")
+            click("Другой исполнитель")
+            assert indicator.inner_text() == "Другой исполнитель"
+            assert indicator.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(220, 236, 255)"
+            lines = p.get_by_label("Линейка продукции", exact=True)
+            lines.select_option(label="Линейка тест")
+            assert "Вторая линейка" not in p.inner_text("tbody")
+            assert not child_row.count()
+            assert indicator.count() == 1
+            click(tab)
+            assert reset.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
+            click("Сбросить все фильтры")
+            assert lines.input_value() == "0"
+            assert "Вторая линейка" in p.inner_text("tbody")
+            click("Диаграмма Ганта")
+            assert not indicator.count()
+            assert child_row.count()
+            assert not p.locator(".filtered-tasks").count()
         assert not errors, errors
         browser.close()
         print("Web UI OK")
